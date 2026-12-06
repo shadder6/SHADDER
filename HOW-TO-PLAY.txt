@@ -1,0 +1,116 @@
+===============================================================================
+  SHADDER v6.3 — HOW TO PLAY & SETUP GUIDE
+===============================================================================
+
+IMPORTANT:
+  SHADDER does NOT include any copyrighted game files. You must supply your own
+  legal game folder containing `game_scarlett_master.exe`.
+
+-------------------------------------------------------------------------------
+1. SYSTEM REQUIREMENTS
+-------------------------------------------------------------------------------
+  - OS:      Windows 10 (22H2+) or Windows 11 (64-bit)
+  - GPU:     DirectX 12 GPU with Enhanced Barriers & Mesh Shaders
+             (NVIDIA RTX 20 / 30 / 40 / 50 Series or AMD RX 6000 / 7000+ Series)
+             Latest NVIDIA Game Ready / AMD Adrenalin driver recommended.
+  - VRAM:    6 GB minimum (tuned out of the box for 6 GB & 8 GB laptops!)
+  - RAM:     16 GB minimum (32 GB recommended for fastest shader warmup)
+  - Storage: SSD strongly recommended (allow ~5-10 GB free for shader cache)
+
+-------------------------------------------------------------------------------
+2. FIRST-TIME SETUP (3 STEPS)
+-------------------------------------------------------------------------------
+  STEP 1 — Install Official DLSS & FSR Libraries (Run Once)
+    Double-click `Install-Upscalers.cmd`.
+    It downloads the official, SHA-256-verified NVIDIA DLSS and AMD FidelityFX
+    FSR 3.1.6 Frame Generation DLLs directly from NVIDIA's and AMD's official
+    GitHub repositories into `engine-v4\dlss` and `engine-v4\fsr`.
+    (Note: Streamline / DLSS-G is only needed on RTX 40/50 cards; RTX 20/30
+    and AMD users can skip Streamline and use HUD-less FSR 3.1.6 Frame Gen.)
+
+  STEP 2 — Laptop / Dual-GPU Users (Important!)
+    If your laptop has both an integrated GPU (AMD Radeon / Intel) and a
+    dedicated GPU (NVIDIA RTX / AMD RX):
+      Open Windows Settings -> System -> Display -> Graphics -> Browse
+      Add `engine-v4\shadder-v4-engine.exe` -> Options -> High Performance.
+    This prevents startup crash `0x887A0004` / exit `-1073740791`.
+
+  STEP 3 — Launch SHADDER
+    Double-click `Shadder.exe`.
+    1. Click Browse and select your `game_scarlett_master.exe`.
+    2. Pick your hardware settings:
+         - 6 GB Laptop (RTX 3060 / 4050):
+             Console: series-s | Resolution: 1920x1080 | DLSS Preset: K
+             Ray Tracing: reduced (keeps RTGI lighting, cuts heavy RT shadows)
+             Stream Budget: 1800 MB | Frame Gen: FSR 2x (HUD-less)
+         - 8 GB GPU (RTX 3070 / 4060 / RX 7600):
+             Console: series-s | Resolution: 1920x1080 | Ray Tracing: full
+             Stream Budget: 2400 MB
+         - 12 GB+ GPU (RTX 4070+ / 50 Series):
+             Console: series-x | Resolution: 1440p or 4K | Ray Tracing: full
+             Stream Budget: default
+    3. Click PLAY.
+
+-------------------------------------------------------------------------------
+3. WHAT TO EXPECT ON FIRST LAUNCH (PIPELINE COMPILATION)
+-------------------------------------------------------------------------------
+  DO NOT PANIC OR CLOSE THE GAME ON FIRST LAUNCH!
+
+  - When the game opens for the very first time, you will see a dark screen
+    with a pink/cyan `SHADDER v6.3 Pipelines` progress bar at the top and
+    `ACCOUNT PICKER (Y) / PLAYER (A)` at the bottom right.
+  - While this initial warmup bar is running, CONTROLLER & KEYBOARD INPUT IS
+    INTENTIONALLY HELD (you cannot click or press A/Enter yet). This prevents
+    the game from crashing or rendering broken visuals before core compute
+    shaders are ready.
+  - Thanks to SHADDER's `used-only` + async pipeline mode, this first warmup
+    takes only a few minutes (NOT hours). Just let it reach 100%!
+  - Once it finishes, input unlocks automatically and you can select PLAYER
+    and enter the game.
+  - BRIEF IN-GAME PIPELINE BARS (e.g., `12 / 45` at the top of the screen):
+    When you drive into a brand-new neighborhood, interior, or shop for the
+    very first time, a small bar may appear briefly while SHADDER compiles that
+    new area's shaders in the background and saves them to `cache\`.
+    Every area you visit is cached permanently — once compiled, you will never
+    have to wait for it again, and future game launches load in ~30 seconds!
+
+-------------------------------------------------------------------------------
+4. IN-GAME HOTKEYS & CONTROLS
+-------------------------------------------------------------------------------
+  F11 or Alt+Enter   Toggle Frameless Borderless Fullscreen / Windowed
+  F10                Open Reset-Safe SHADDER Settings Menu
+                     (Change Upscaler, FSR Frame Gen, Sharpening, Ray Tracing)
+  F9                 Toggle Live FPS, Frame-Time Graph & VRAM HUD
+
+  Both Xbox/PlayStation controllers and Mouse & Keyboard work automatically.
+  You can customize keyboard bindings in `engine-v4\bindings.ini`.
+
+-------------------------------------------------------------------------------
+5. SAVING YOUR PROGRESS
+-------------------------------------------------------------------------------
+  - Saves are stored safely in `data\7952987A\` next to `Shadder.exe`.
+  - RECOMMENDED: Let **Auto-Save** save your progress or **sleep in a bed at a
+    safehouse** to trigger a clean save.
+  - KNOWN QUIRK: Opening the Pause Menu -> Manual Save can sometimes get stuck
+    on a blank purple Xbox storage picker screen. If that happens, press B or
+    Esc to back out without losing gameplay.
+  - Clearing `cache\` NEVER deletes your saves (saves live in `data\`).
+
+-------------------------------------------------------------------------------
+6. QUICK TROUBLESHOOTING
+-------------------------------------------------------------------------------
+  - Red VRAM bar / stutters on 6 GB GPU:
+      In Shadder.exe, set `Ray Tracing = reduced`, `Stream Budget = 1800`,
+      and `DLSS Preset = K` (or `E` for maximum speed on RTX 20/30).
+  - Green outlines on dark water/edges:
+      Avoid DLSS Preset M on RTX 20/30 cards; use Preset K or E with CAS
+      sharpening (default in SHADDER v6.3).
+  - Crash on startup (`WaterTarget` / exit `-1073740791`):
+      Make sure Windows Graphics Settings forces `engine-v4\shadder-v4-engine.exe`
+      to your dedicated High Performance GPU (not integrated graphics).
+  - Logs:
+      Every launch writes a diagnostic log to `logs\shadder-v4-play.log`.
+
+===============================================================================
+  Enjoy SHADDER v6.3!
+===============================================================================

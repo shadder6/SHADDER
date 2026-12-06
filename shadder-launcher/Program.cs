@@ -1,0 +1,2109 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
+using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
+
+namespace ShadderLauncher
+{
+    public class Config
+    {
+        public string GameExe = "";
+        public string DataDir = "";
+        public string CacheDir = "";
+        public string LogDir = "";
+        public string StreamlineDir = "";
+        public string FidelityFxDir = "";
+
+        public Config()
+        {
+            string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+            DataDir = System.IO.Path.Combine(baseDir, "data");
+            CacheDir = System.IO.Path.Combine(baseDir, "cache");
+            LogDir = System.IO.Path.Combine(baseDir, "logs");
+            StreamlineDir = System.IO.Path.Combine(baseDir, "sdk", "streamline");
+            FidelityFxDir = System.IO.Path.Combine(baseDir, "sdk", "fidelityfx");
+            // Portable public build: user selects game_scarlett_master.exe on first launch.
+        }
+
+        public string Preset = "6gb_balanced";
+        public string ConsoleProfile = "series-s";
+        public string RenderRes = "360";
+        public string DlssMode = "performance";
+        public string DlssPreset = "k";
+        public string MipBias = "auto-soft";
+        public string FrameGenType = "fsr";
+        public string FrameGenX = "2";
+        public string FpsCap = "60";
+        public string Sharpen = "0.30";
+        public bool ShowHudPanel = true;
+        public bool ShowFpsLine = true;
+
+        public string TextureQuality = "half";
+        public string PoolSmall = "auto";
+        public string OwnCardTexMb = "1536";
+        public string TexPark = "1";
+        public string TexParkPercent = "88";
+        public bool StreamRetire = true;
+
+        public string Ambient = "0.85";
+        public string AmbientAir = "0.65";
+        public bool ChromaScrub = true;
+        public bool AmbientSpecular = false;
+        public bool BvhMiss = true;
+        public bool NanScrub = true;
+        public string ShadowLift = "0.04";
+
+        public bool HeapHooks = true;
+        public bool AskJoinCost = true;
+        public bool TitlePriorityCap = true;
+        public string PageBuffers = "3";
+        public bool HighProcessPriority = true;
+        public string ExtraSwitches = "";
+        public string EngineCore = "v4_cnf";
+        public string V4CardBudgetMb = "default";
+        public string V4StreamBudgetMb = "1800";
+        public string V4SubrenderWorkers = "8";
+        public string V4RtPositionsMb = "256";
+        public string V4DlssPreset = "K";
+        public string V4Resolution = "1920x1080";
+        public string V4TextureDetail = "full";
+        public string V4CpuBoost = "balanced_console";
+        public string V4DisplayMode = "fullscreen";
+        public string V4RayTracing = "reduced";
+        public bool AutoNvShaderHeap = true;
+
+        public void Save(string path)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("# Shadder Launcher Configuration");
+            sb.AppendLine("GameExe=" + GameExe);
+            sb.AppendLine("DataDir=" + DataDir);
+            sb.AppendLine("CacheDir=" + CacheDir);
+            sb.AppendLine("LogDir=" + LogDir);
+            sb.AppendLine("StreamlineDir=" + StreamlineDir);
+            sb.AppendLine("FidelityFxDir=" + FidelityFxDir);
+            sb.AppendLine("Preset=" + Preset);
+            sb.AppendLine("ConsoleProfile=" + ConsoleProfile);
+            sb.AppendLine("RenderRes=" + RenderRes);
+            sb.AppendLine("DlssMode=" + DlssMode);
+            sb.AppendLine("DlssPreset=" + DlssPreset);
+            sb.AppendLine("MipBias=" + MipBias);
+            sb.AppendLine("FrameGenType=" + FrameGenType);
+            sb.AppendLine("FrameGenX=" + FrameGenX);
+            sb.AppendLine("FpsCap=" + FpsCap);
+            sb.AppendLine("Sharpen=" + Sharpen);
+            sb.AppendLine("ShowHudPanel=" + (ShowHudPanel ? "1" : "0"));
+            sb.AppendLine("ShowFpsLine=" + (ShowFpsLine ? "1" : "0"));
+            sb.AppendLine("TextureQuality=" + TextureQuality);
+            sb.AppendLine("PoolSmall=" + PoolSmall);
+            sb.AppendLine("OwnCardTexMb=" + OwnCardTexMb);
+            sb.AppendLine("TexPark=" + TexPark);
+            sb.AppendLine("TexParkPercent=" + TexParkPercent);
+            sb.AppendLine("StreamRetire=" + (StreamRetire ? "1" : "0"));
+            sb.AppendLine("Ambient=" + Ambient);
+            sb.AppendLine("AmbientAir=" + AmbientAir);
+            sb.AppendLine("ChromaScrub=" + (ChromaScrub ? "1" : "0"));
+            sb.AppendLine("AmbientSpecular=" + (AmbientSpecular ? "1" : "0"));
+            sb.AppendLine("BvhMiss=" + (BvhMiss ? "1" : "0"));
+            sb.AppendLine("NanScrub=" + (NanScrub ? "1" : "0"));
+            sb.AppendLine("ShadowLift=" + ShadowLift);
+            sb.AppendLine("HeapHooks=" + (HeapHooks ? "1" : "0"));
+            sb.AppendLine("AskJoinCost=" + (AskJoinCost ? "1" : "0"));
+            sb.AppendLine("TitlePriorityCap=" + (TitlePriorityCap ? "1" : "0"));
+            sb.AppendLine("PageBuffers=" + PageBuffers);
+            sb.AppendLine("HighProcessPriority=" + (HighProcessPriority ? "1" : "0"));
+            sb.AppendLine("ExtraSwitches=" + ExtraSwitches.Replace("\r", "").Replace("\n", " "));
+            sb.AppendLine("EngineCore=" + EngineCore);
+            sb.AppendLine("V4CardBudgetMb=" + V4CardBudgetMb);
+            sb.AppendLine("V4StreamBudgetMb=" + V4StreamBudgetMb);
+            sb.AppendLine("V4SubrenderWorkers=" + V4SubrenderWorkers);
+            sb.AppendLine("V4RtPositionsMb=" + V4RtPositionsMb);
+            sb.AppendLine("V4DlssPreset=" + V4DlssPreset);
+            sb.AppendLine("V4Resolution=" + V4Resolution);
+            sb.AppendLine("V4TextureDetail=" + V4TextureDetail);
+            sb.AppendLine("V4CpuBoost=" + V4CpuBoost);
+            sb.AppendLine("V4DisplayMode=" + V4DisplayMode);
+            sb.AppendLine("V4RayTracing=" + V4RayTracing);
+            sb.AppendLine("AutoNvShaderHeap=" + (AutoNvShaderHeap ? "1" : "0"));
+            File.WriteAllText(path, sb.ToString(), Encoding.UTF8);
+        }
+
+        public static Config Load(string path)
+        {
+            var c = new Config();
+            if (!File.Exists(path)) return c;
+            foreach (var raw in File.ReadAllLines(path))
+            {
+                var line = raw.Trim();
+                if (line.Length == 0 || line.StartsWith("#")) continue;
+                int eq = line.IndexOf('=');
+                if (eq <= 0) continue;
+                string k = line.Substring(0, eq).Trim();
+                string v = line.Substring(eq + 1).Trim();
+                switch (k)
+                {
+                    case "GameExe": c.GameExe = v; break;
+                    case "DataDir": c.DataDir = v; break;
+                    case "CacheDir": c.CacheDir = v; break;
+                    case "LogDir": c.LogDir = v; break;
+                    case "StreamlineDir": c.StreamlineDir = v; break;
+                    case "FidelityFxDir": c.FidelityFxDir = v; break;
+                    case "Preset": c.Preset = v; break;
+                    case "ConsoleProfile": c.ConsoleProfile = v; break;
+                    case "RenderRes": c.RenderRes = v; break;
+                    case "DlssMode": c.DlssMode = v; break;
+                    case "DlssPreset": c.DlssPreset = v; break;
+                    case "MipBias": c.MipBias = v; break;
+                    case "FrameGenType": c.FrameGenType = v; break;
+                    case "FrameGenX": c.FrameGenX = v; break;
+                    case "FpsCap": c.FpsCap = v; break;
+                    case "Sharpen": c.Sharpen = v; break;
+                    case "ShowHudPanel": c.ShowHudPanel = v == "1"; break;
+                    case "ShowFpsLine": c.ShowFpsLine = v == "1"; break;
+                    case "TextureQuality": c.TextureQuality = v; break;
+                    case "PoolSmall": c.PoolSmall = v; break;
+                    case "OwnCardTexMb": c.OwnCardTexMb = v; break;
+                    case "TexPark": c.TexPark = v; break;
+                    case "TexParkPercent": c.TexParkPercent = v; break;
+                    case "StreamRetire": c.StreamRetire = v == "1"; break;
+                    case "Ambient": c.Ambient = v; break;
+                    case "AmbientAir": c.AmbientAir = v; break;
+                    case "ChromaScrub": c.ChromaScrub = v == "1"; break;
+                    case "AmbientSpecular": c.AmbientSpecular = v == "1"; break;
+                    case "BvhMiss": c.BvhMiss = v == "1"; break;
+                    case "NanScrub": c.NanScrub = v == "1"; break;
+                    case "ShadowLift": c.ShadowLift = v; break;
+                    case "HeapHooks": c.HeapHooks = v == "1"; break;
+                    case "AskJoinCost": c.AskJoinCost = v == "1"; break;
+                    case "TitlePriorityCap": c.TitlePriorityCap = v == "1"; break;
+                    case "PageBuffers": c.PageBuffers = v; break;
+                    case "HighProcessPriority": c.HighProcessPriority = v == "1"; break;
+                    case "ExtraSwitches": c.ExtraSwitches = v; break;
+                    case "EngineCore": c.EngineCore = v; break;
+                    case "V4CardBudgetMb": c.V4CardBudgetMb = v; break;
+                    case "V4StreamBudgetMb": c.V4StreamBudgetMb = v; break;
+                    case "V4SubrenderWorkers": c.V4SubrenderWorkers = v; break;
+                    case "V4RtPositionsMb": c.V4RtPositionsMb = v; break;
+                    case "V4DlssPreset": c.V4DlssPreset = v; break;
+                    case "V4Resolution": c.V4Resolution = v; break;
+                    case "V4TextureDetail": c.V4TextureDetail = v; break;
+                    case "V4CpuBoost": c.V4CpuBoost = v; break;
+                    case "V4DisplayMode": c.V4DisplayMode = v; break;
+                    case "V4RayTracing": c.V4RayTracing = v; break;
+                    case "AutoNvShaderHeap": c.AutoNvShaderHeap = v == "1"; break;
+                }
+            }
+            return c;
+        }
+    }
+
+    public class MainWindow : Window
+    {
+        private readonly string _rootDir;
+        private readonly string _configPath;
+        private readonly string _menuSettingsPath;
+        private readonly string _enginePath;
+        private Config _cfg;
+
+        private readonly Dictionary<string, UIElement> _pages = new Dictionary<string, UIElement>();
+        private readonly Dictionary<string, Border> _navItems = new Dictionary<string, Border>();
+        private readonly Dictionary<string, TextBlock> _navLabels = new Dictionary<string, TextBlock>();
+        private ContentControl _pageHost;
+        private Border _subpageBackdrop;
+        private TextBlock _homeStatusDotLabel;
+        private TextBlock _telemetryText;
+        private Border _toastBanner;
+        private TextBlock _toastText;
+
+        private ComboBox _cbConsole, _cbRes, _cbDlss, _cbDlssPreset, _cbMipBias, _cbFgType, _cbFgX, _cbFpsCap;
+        private ComboBox _cbTexQuality, _cbPoolSmall, _cbOwnCardTex, _cbTexPark, _cbTexParkPct;
+        private ComboBox _cbAmbient, _cbAmbientAir, _cbShadowLift, _cbPageBufs;
+        private ComboBox _cbEngineCore, _cbV4DisplayMode, _cbV4RayTracing, _cbV4CardBudget, _cbV4StreamBudget, _cbV4Workers, _cbV4RtPos, _cbV4DlssPreset, _cbV4Res, _cbV4TexDetail, _cbV4CpuBoost;
+        private CheckBox _chkHud, _chkFpsLine, _chkStreamRetire, _chkChromaScrub, _chkSpecular, _chkBvhMiss, _chkNanScrub;
+        private CheckBox _chkHeapHooks, _chkAskJoin, _chkTitlePrio, _chkHighPrio, _chkAutoNvHeap;
+        private Slider _slSharpen;
+        private TextBlock _lblSharpen;
+        private TextBox _txtExtra;
+        private TextBox _txtGameExe, _txtDataDir, _txtCacheDir, _txtLogDir;
+        private Border _cardBalanced, _cardUltra, _cardQuality;
+        private bool _updatingUi;
+        private string _activePage = "home";
+
+        private static readonly Style ToggleStyle = BuildToggleStyle();
+        private static readonly Style ComboStyle = BuildDarkComboStyle();
+
+        private static SolidColorBrush B(string hex)
+        {
+            var b = (SolidColorBrush)new BrushConverter().ConvertFromString(hex);
+            b.Freeze();
+            return b;
+        }
+
+        private static Style BuildToggleStyle()
+        {
+            const string xaml = @"
+<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
+       xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
+       TargetType='CheckBox'>
+  <Setter Property='Cursor' Value='Hand'/>
+  <Setter Property='Template'>
+    <Setter.Value>
+      <ControlTemplate TargetType='CheckBox'>
+        <Grid Background='Transparent'>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width='*'/>
+            <ColumnDefinition Width='Auto'/>
+          </Grid.ColumnDefinitions>
+          <ContentPresenter Grid.Column='0' VerticalAlignment='Center' Margin='0,0,16,0'/>
+          <Border x:Name='Track' Grid.Column='1' Width='42' Height='22' CornerRadius='11'
+                  Background='#26FFFFFF' BorderBrush='#38FFFFFF' BorderThickness='1' VerticalAlignment='Center'>
+            <Ellipse x:Name='Knob' Width='16' Height='16' Fill='#E2E6F3' HorizontalAlignment='Left' Margin='2,0,2,0'/>
+          </Border>
+        </Grid>
+        <ControlTemplate.Triggers>
+          <Trigger Property='IsChecked' Value='True'>
+            <Setter TargetName='Track' Property='Background'>
+              <Setter.Value>
+                <LinearGradientBrush StartPoint='0,0' EndPoint='1,0'>
+                  <GradientStop Color='#FF2E93' Offset='0'/>
+                  <GradientStop Color='#C026D3' Offset='1'/>
+                </LinearGradientBrush>
+              </Setter.Value>
+            </Setter>
+            <Setter TargetName='Track' Property='BorderBrush' Value='#FF66B2'/>
+            <Setter TargetName='Knob' Property='HorizontalAlignment' Value='Right'/>
+            <Setter TargetName='Knob' Property='Fill' Value='#FFFFFF'/>
+          </Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate>
+    </Setter.Value>
+  </Setter>
+</Style>";
+            return (Style)XamlReader.Parse(xaml);
+        }
+
+        private static Style BuildDarkComboStyle()
+        {
+            const string xaml = @"
+<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
+       xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
+       TargetType='ComboBox'>
+  <Setter Property='Foreground' Value='#F4F6FF'/>
+  <Setter Property='FontSize' Value='12.5'/>
+  <Setter Property='Cursor' Value='Hand'/>
+  <Setter Property='Template'>
+    <Setter.Value>
+      <ControlTemplate TargetType='ComboBox'>
+        <Grid>
+          <ToggleButton x:Name='ToggleButton' Focusable='False'
+                        IsChecked='{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}'
+                        ClickMode='Press'>
+            <ToggleButton.Template>
+              <ControlTemplate TargetType='ToggleButton'>
+                <Border x:Name='Bd' Background='#1B1829' BorderBrush='#3A3254' BorderThickness='1' CornerRadius='8' Padding='12,0,10,0'>
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width='*'/>
+                      <ColumnDefinition Width='16'/>
+                    </Grid.ColumnDefinitions>
+                    <Path Grid.Column='1' Data='M 0 0 L 4 4 L 8 0' Stroke='#A8A1C2' StrokeThickness='1.5' HorizontalAlignment='Center' VerticalAlignment='Center'/>
+                  </Grid>
+                </Border>
+                <ControlTemplate.Triggers>
+                  <Trigger Property='IsMouseOver' Value='True'>
+                    <Setter TargetName='Bd' Property='BorderBrush' Value='#D946EF'/>
+                    <Setter TargetName='Bd' Property='Background' Value='#241E38'/>
+                  </Trigger>
+                </ControlTemplate.Triggers>
+              </ControlTemplate>
+            </ToggleButton.Template>
+          </ToggleButton>
+          <ContentPresenter IsHitTestVisible='False' Content='{TemplateBinding SelectionBoxItem}'
+                            VerticalAlignment='Center' HorizontalAlignment='Left' Margin='12,0,26,0'/>
+          <Popup IsOpen='{TemplateBinding IsDropDownOpen}' Placement='Bottom' AllowsTransparency='True' Focusable='False' PopupAnimation='Fade'>
+            <Border Margin='0,4,0,0' Background='#161322' BorderBrush='#463B66' BorderThickness='1' CornerRadius='8' Padding='4'
+                    MinWidth='{TemplateBinding ActualWidth}'>
+              <ScrollViewer MaxHeight='220'>
+                <StackPanel IsItemsHost='True'/>
+              </ScrollViewer>
+            </Border>
+          </Popup>
+        </Grid>
+      </ControlTemplate>
+    </Setter.Value>
+  </Setter>
+  <Setter Property='ItemContainerStyle'>
+    <Setter.Value>
+      <Style TargetType='ComboBoxItem'>
+        <Setter Property='Foreground' Value='#E4E7F5'/>
+        <Setter Property='Padding' Value='10,6,10,6'/>
+        <Setter Property='Cursor' Value='Hand'/>
+        <Setter Property='Template'>
+          <Setter.Value>
+            <ControlTemplate TargetType='ComboBoxItem'>
+              <Border x:Name='ItemBd' Background='Transparent' CornerRadius='6' Padding='{TemplateBinding Padding}'>
+                <ContentPresenter/>
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property='IsHighlighted' Value='True'>
+                  <Setter TargetName='ItemBd' Property='Background' Value='#38FF2E93'/>
+                  <Setter Property='Foreground' Value='#FFFFFF'/>
+                </Trigger>
+                <Trigger Property='IsSelected' Value='True'>
+                  <Setter TargetName='ItemBd' Property='Background' Value='#26C026D3'/>
+                  <Setter Property='Foreground' Value='#FFFFFF'/>
+                </Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
+    </Setter.Value>
+  </Setter>
+</Style>";
+            return (Style)XamlReader.Parse(xaml);
+        }
+
+        public MainWindow()
+        {
+            _rootDir = AppDomain.CurrentDomain.BaseDirectory;
+            _configPath = System.IO.Path.Combine(_rootDir, "shadder-config.ini");
+            _menuSettingsPath = System.IO.Path.Combine(_rootDir, "shadder-settings.txt");
+            _enginePath = System.IO.Path.Combine(_rootDir, "engine", "shadder-engine.exe");
+            _cfg = Config.Load(_configPath);
+
+            Title = "SHADDER â€” GTA VI";
+            string icoFile = System.IO.Path.Combine(_rootDir, "assets", "shadder.ico");
+            if (File.Exists(icoFile))
+            {
+                try { Icon = BitmapFrame.Create(new Uri(icoFile, UriKind.Absolute)); } catch { }
+            }
+            Width = 1220;
+            Height = 720;
+            MinWidth = 1080;
+            MinHeight = 660;
+            WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            WindowStyle = WindowStyle.None;
+            AllowsTransparency = true;
+            Background = Brushes.Transparent;
+            FontFamily = new FontFamily("Segoe UI");
+
+            BuildUi();
+            SyncControlsFromConfig();
+            SelectPage("home");
+            RefreshTelemetry();
+        }
+
+        private void BuildUi()
+        {
+            var outer = new Border
+            {
+                CornerRadius = new CornerRadius(16),
+                Background = B("#0C0914"),
+                BorderBrush = B("#2C2342"),
+                BorderThickness = new Thickness(1),
+                Margin = new Thickness(10),
+                ClipToBounds = true,
+                Effect = new DropShadowEffect { BlurRadius = 28, ShadowDepth = 6, Opacity = 0.72, Color = Colors.Black }
+            };
+
+            var root = new Grid();
+            root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(246) });
+            root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            // Full-bleed background canvas spanning right column
+            var rightCanvas = new Grid { ClipToBounds = true };
+            Grid.SetColumn(rightCanvas, 1);
+
+            string heroFile = System.IO.Path.Combine(_rootDir, "assets", "hero.jpg");
+            if (File.Exists(heroFile))
+            {
+                var bgImg = new Image
+                {
+                    Source = new BitmapImage(new Uri(heroFile, UriKind.Absolute)),
+                    Stretch = Stretch.UniformToFill,
+                    HorizontalAlignment = HorizontalAlignment.Right
+                };
+                rightCanvas.Children.Add(bgImg);
+            }
+
+            // Soft vignette for crisp typography over art
+            rightCanvas.Children.Add(new Border
+            {
+                IsHitTestVisible = false,
+                Background = new LinearGradientBrush
+                {
+                    StartPoint = new Point(0, 0.5),
+                    EndPoint = new Point(1, 0.5),
+                    GradientStops = new GradientStopCollection
+                    {
+                        new GradientStop(Color.FromArgb(205, 11, 8, 19), 0.0),
+                        new GradientStop(Color.FromArgb(120, 15, 10, 26), 0.42),
+                        new GradientStop(Color.FromArgb(25, 15, 10, 26), 0.80),
+                        new GradientStop(Color.FromArgb(65, 10, 7, 18), 1.0)
+                    }
+                }
+            });
+
+            // Frosted dim backdrop shown on non-home pages
+            _subpageBackdrop = new Border
+            {
+                Background = B("#E00D0A18"),
+                Visibility = Visibility.Collapsed
+            };
+            rightCanvas.Children.Add(_subpageBackdrop);
+
+            // Drag strip across top of right pane
+            var dragStrip = new Border { Height = 48, VerticalAlignment = VerticalAlignment.Top, Background = Brushes.Transparent };
+            dragStrip.MouseLeftButtonDown += (s, e) => { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); };
+            rightCanvas.Children.Add(dragStrip);
+
+            // Page host
+            _pageHost = new ContentControl();
+            rightCanvas.Children.Add(_pageHost);
+
+            // Minimal floating window controls (top-right)
+            var winControls = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, 14, 18, 0)
+            };
+            winControls.Children.Add(MakeChromeBtn("\uE921", (s, e) => WindowState = WindowState.Minimized, false));
+            winControls.Children.Add(MakeChromeBtn("\uE922", (s, e) => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized, false));
+            winControls.Children.Add(MakeChromeBtn("\uE8BB", (s, e) => Close(), true));
+            rightCanvas.Children.Add(winControls);
+
+            // Floating toast notification
+            _toastBanner = new Border
+            {
+                Background = B("#E61A142B"),
+                BorderBrush = B("#88FF2E93"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(16, 9, 16, 9),
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, 56, 22, 0),
+                Opacity = 0,
+                IsHitTestVisible = false
+            };
+            _toastText = new TextBlock { Foreground = Brushes.White, FontSize = 12 };
+            _toastBanner.Child = _toastText;
+            rightCanvas.Children.Add(_toastBanner);
+
+            root.Children.Add(rightCanvas);
+
+            // Sidebar (left column)
+            var sidebar = BuildSidebar();
+            Grid.SetColumn(sidebar, 0);
+            root.Children.Add(sidebar);
+
+            // Build all pages
+            _pages["home"] = BuildHomePage();
+            _pages["presets"] = BuildPresetsPage();
+            _pages["display"] = BuildDisplayPage();
+            _pages["textures"] = BuildTexturesPage();
+            _pages["lighting"] = BuildLightingPage();
+            _pages["engine"] = BuildEnginePage();
+            _pages["tools"] = BuildToolsPage();
+
+            outer.Child = root;
+            Content = outer;
+        }
+
+        private Button MakeChromeBtn(string glyph, RoutedEventHandler onClick, bool isClose)
+        {
+            var btn = new Button
+            {
+                Content = new TextBlock { Text = glyph, FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 10.5, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center },
+                Width = 34,
+                Height = 28,
+                Margin = new Thickness(4, 0, 0, 0),
+                Background = Brushes.Transparent,
+                Foreground = B("#CCFFFFFF"),
+                BorderThickness = new Thickness(0),
+                Cursor = Cursors.Hand
+            };
+            btn.MouseEnter += (s, e) => { btn.Background = isClose ? B("#CCDC2626") : B("#28FFFFFF"); btn.Foreground = Brushes.White; };
+            btn.MouseLeave += (s, e) => { btn.Background = Brushes.Transparent; btn.Foreground = B("#CCFFFFFF"); };
+            btn.Click += onClick;
+            return btn;
+        }
+
+        private UIElement BuildSidebar()
+        {
+            var shell = new Border
+            {
+                Background = new LinearGradientBrush
+                {
+                    StartPoint = new Point(0, 0),
+                    EndPoint = new Point(0.3, 1),
+                    GradientStops = new GradientStopCollection
+                    {
+                        new GradientStop(Color.FromRgb(16, 12, 26), 0.0),
+                        new GradientStop(Color.FromRgb(19, 13, 30), 0.72),
+                        new GradientStop(Color.FromRgb(34, 14, 42), 1.0)
+                    }
+                },
+                BorderBrush = B("#1FFFFFFF"),
+                BorderThickness = new Thickness(0, 0, 1, 0)
+            };
+
+            var grid = new Grid();
+            grid.MouseLeftButtonDown += (s, e) => { if (e.OriginalSource == shell || e.OriginalSource == grid) DragMove(); };
+
+            // Subtle ambient neon glow ellipse at bottom-left
+            var glow = new Ellipse
+            {
+                Width = 260,
+                Height = 140,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Bottom,
+                Margin = new Thickness(-60, 0, 0, 40),
+                IsHitTestVisible = false,
+                Fill = new RadialGradientBrush(Color.FromArgb(65, 255, 46, 147), Color.FromArgb(0, 255, 46, 147))
+            };
+            grid.Children.Add(glow);
+
+            var dock = new DockPanel { Margin = new Thickness(18, 26, 18, 22) };
+
+            // Brand header
+            var brand = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6, 0, 0, 30) };
+            DockPanel.SetDock(brand, Dock.Top);
+
+            // Stylized SVI icon badge
+            string iconPng = System.IO.Path.Combine(_rootDir, "assets", "svi_icon.png");
+            if (File.Exists(iconPng))
+            {
+                var icoBorder = new Border
+                {
+                    Width = 38,
+                    Height = 38,
+                    CornerRadius = new CornerRadius(10),
+                    Margin = new Thickness(0, 0, 12, 0),
+                    ClipToBounds = true,
+                    Effect = new DropShadowEffect { Color = Color.FromRgb(255, 46, 147), BlurRadius = 14, ShadowDepth = 0, Opacity = 0.5 }
+                };
+                icoBorder.Child = new Image { Source = new BitmapImage(new Uri(iconPng, UriKind.Absolute)), Stretch = Stretch.UniformToFill };
+                brand.Children.Add(icoBorder);
+            }
+            else
+            {
+                var sBadge = new Border
+                {
+                    Width = 36,
+                    Height = 36,
+                    CornerRadius = new CornerRadius(10),
+                    Margin = new Thickness(0, 0, 12, 0),
+                    Background = new LinearGradientBrush(Color.FromRgb(255, 46, 147), Color.FromRgb(147, 51, 234), 45),
+                    Effect = new DropShadowEffect { Color = Color.FromRgb(255, 46, 147), BlurRadius = 14, ShadowDepth = 0, Opacity = 0.55 }
+                };
+                sBadge.Child = new TextBlock
+                {
+                    Text = "SVI",
+                    Foreground = Brushes.White,
+                    FontWeight = FontWeights.Black,
+                    FontStyle = FontStyles.Italic,
+                    FontSize = 13,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                brand.Children.Add(sBadge);
+            }
+
+            var brandText = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            brandText.Children.Add(new TextBlock { Text = "SHADDER", Foreground = Brushes.White, FontWeight = FontWeights.Bold, FontSize = 15.5 });
+            brandText.Children.Add(new TextBlock { Text = "GTA VI Runtime & Optimizer", Foreground = B("#8A83A6"), FontSize = 10.5 });
+            brand.Children.Add(brandText);
+            dock.Children.Add(brand);
+
+            // Bottom Save / Settings shortcut
+            var bottomNav = MakeNavRow("tools", "\uE713", "Tools & Paths");
+            DockPanel.SetDock(bottomNav, Dock.Bottom);
+            dock.Children.Add(bottomNav);
+
+            // Main nav list
+            var navList = new StackPanel();
+            navList.Children.Add(MakeNavRow("home", "\uE80F", "Home"));
+            navList.Children.Add(MakeNavRow("presets", "\uE9E9", "Presets"));
+            navList.Children.Add(MakeNavRow("display", "\uE7F4", "Display & DLSS"));
+            navList.Children.Add(MakeNavRow("textures", "\uE81E", "Textures & VRAM"));
+            navList.Children.Add(MakeNavRow("lighting", "\uE706", "Lighting & Visuals"));
+            navList.Children.Add(MakeNavRow("engine", "\uE950", "Engine & Telemetry"));
+            dock.Children.Add(navList);
+
+            grid.Children.Add(dock);
+            shell.Child = grid;
+            return shell;
+        }
+
+        private Border MakeNavRow(string id, string iconGlyph, string label)
+        {
+            var pill = new Border
+            {
+                CornerRadius = new CornerRadius(11),
+                Padding = new Thickness(14, 11, 14, 11),
+                Margin = new Thickness(0, 0, 0, 6),
+                Background = Brushes.Transparent,
+                BorderBrush = Brushes.Transparent,
+                BorderThickness = new Thickness(1),
+                Cursor = Cursors.Hand
+            };
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            row.Children.Add(new TextBlock
+            {
+                Text = iconGlyph,
+                FontFamily = new FontFamily("Segoe MDL2 Assets"),
+                FontSize = 14,
+                Foreground = B("#C5BEDD"),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 13, 0)
+            });
+            var txt = new TextBlock
+            {
+                Text = label,
+                Foreground = B("#C5BEDD"),
+                FontSize = 13,
+                FontWeight = FontWeights.Medium,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            row.Children.Add(txt);
+            pill.Child = row;
+
+            pill.MouseEnter += (s, e) => { if (_activePage != id) pill.Background = B("#14FFFFFF"); };
+            pill.MouseLeave += (s, e) => { if (_activePage != id) pill.Background = Brushes.Transparent; };
+            pill.MouseLeftButtonUp += (s, e) => SelectPage(id);
+
+            _navItems[id] = pill;
+            _navLabels[id] = txt;
+            return pill;
+        }
+
+        private void SelectPage(string id)
+        {
+            if (!_pages.ContainsKey(id)) return;
+            _activePage = id;
+            _subpageBackdrop.Visibility = id == "home" ? Visibility.Collapsed : Visibility.Visible;
+
+            var page = _pages[id];
+            page.Opacity = 0;
+            _pageHost.Content = page;
+            page.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+
+            foreach (var kv in _navItems)
+            {
+                bool active = kv.Key == id;
+                if (active)
+                {
+                    kv.Value.Background = new LinearGradientBrush(Color.FromArgb(140, 219, 39, 119), Color.FromArgb(55, 126, 34, 206), 0);
+                    kv.Value.BorderBrush = B("#88FF4DA6");
+                    kv.Value.Effect = new DropShadowEffect { Color = Color.FromRgb(236, 72, 153), BlurRadius = 16, ShadowDepth = 0, Opacity = 0.35 };
+                    _navLabels[kv.Key].Foreground = Brushes.White;
+                    _navLabels[kv.Key].FontWeight = FontWeights.SemiBold;
+                }
+                else
+                {
+                    kv.Value.Background = Brushes.Transparent;
+                    kv.Value.BorderBrush = Brushes.Transparent;
+                    kv.Value.Effect = null;
+                    _navLabels[kv.Key].Foreground = B("#B8B1D1");
+                    _navLabels[kv.Key].FontWeight = FontWeights.Medium;
+                }
+            }
+            if (id == "engine" || id == "home") RefreshTelemetry();
+        }
+
+        private UIElement BuildHomePage()
+        {
+            var g = new Grid { Margin = new Thickness(44, 48, 36, 28) };
+            g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            // Left hero stack
+            var hero = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left, MaxWidth = 520 };
+
+            // Stylized GTA VI Wordmark
+            var logoBlock = new StackPanel { Margin = new Thickness(0, 0, 0, 14) };
+            logoBlock.Children.Add(new TextBlock
+            {
+                Text = "grand",
+                Foreground = Brushes.White,
+                FontSize = 44,
+                FontWeight = FontWeights.Black,
+                LineHeight = 40,
+                LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
+                Effect = new DropShadowEffect { BlurRadius = 12, ShadowDepth = 2, Opacity = 0.75, Color = Colors.Black }
+            });
+            logoBlock.Children.Add(new TextBlock
+            {
+                Text = "theft",
+                Foreground = Brushes.White,
+                FontSize = 44,
+                FontWeight = FontWeights.Black,
+                LineHeight = 40,
+                LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
+                Effect = new DropShadowEffect { BlurRadius = 12, ShadowDepth = 2, Opacity = 0.75, Color = Colors.Black }
+            });
+            var autoRow = new StackPanel { Orientation = Orientation.Horizontal };
+            autoRow.Children.Add(new TextBlock
+            {
+                Text = "auto ",
+                Foreground = Brushes.White,
+                FontSize = 44,
+                FontWeight = FontWeights.Black,
+                LineHeight = 44,
+                LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
+                Effect = new DropShadowEffect { BlurRadius = 12, ShadowDepth = 2, Opacity = 0.75, Color = Colors.Black }
+            });
+            autoRow.Children.Add(new TextBlock
+            {
+                Text = "VI",
+                FontSize = 54,
+                FontWeight = FontWeights.Black,
+                Margin = new Thickness(2, -6, 0, 0),
+                Foreground = new LinearGradientBrush
+                {
+                    StartPoint = new Point(0, 0),
+                    EndPoint = new Point(0, 1),
+                    GradientStops = new GradientStopCollection
+                    {
+                        new GradientStop(Color.FromRgb(168, 85, 247), 0.0),
+                        new GradientStop(Color.FromRgb(255, 46, 147), 0.55),
+                        new GradientStop(Color.FromRgb(251, 146, 60), 1.0)
+                    }
+                },
+                Effect = new DropShadowEffect { BlurRadius = 18, ShadowDepth = 0, Opacity = 0.75, Color = Color.FromRgb(255, 46, 147) }
+            });
+            logoBlock.Children.Add(autoRow);
+            hero.Children.Add(logoBlock);
+
+            hero.Children.Add(new TextBlock
+            {
+                Text = "GTA VI PC Port",
+                Foreground = Brushes.White,
+                FontSize = 26,
+                FontStyle = FontStyles.Italic,
+                FontWeight = FontWeights.SemiBold,
+                Margin = new Thickness(0, 2, 0, 6)
+            });
+            hero.Children.Add(new TextBlock
+            {
+                Text = "Optimized Runtime   â€¢   Performance   â€¢   Visual Enhancements",
+                Foreground = B("#D4CEE8"),
+                FontSize = 13,
+                Margin = new Thickness(0, 0, 0, 28)
+            });
+
+            // CTA Buttons row
+            var btns = new StackPanel { Orientation = Orientation.Horizontal };
+
+            var playBtn = new Border
+            {
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(32, 13, 34, 13),
+                Cursor = Cursors.Hand,
+                Background = new LinearGradientBrush(Color.FromRgb(244, 63, 142), Color.FromRgb(192, 38, 211), 0),
+                BorderBrush = B("#99FF99CC"),
+                BorderThickness = new Thickness(1),
+                Effect = new DropShadowEffect { Color = Color.FromRgb(244, 63, 142), BlurRadius = 22, ShadowDepth = 0, Opacity = 0.68 }
+            };
+            var playRow = new StackPanel { Orientation = Orientation.Horizontal };
+            playRow.Children.Add(new TextBlock { Text = "\uE768", FontFamily = new FontFamily("Segoe MDL2 Assets"), Foreground = Brushes.White, FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
+            playRow.Children.Add(new TextBlock { Text = "Play Game", Foreground = Brushes.White, FontSize = 14.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+            playBtn.Child = playRow;
+            playBtn.MouseLeftButtonUp += (s, e) => LaunchGame();
+            playBtn.MouseEnter += (s, e) => playBtn.Opacity = 0.92;
+            playBtn.MouseLeave += (s, e) => playBtn.Opacity = 1.0;
+            btns.Children.Add(playBtn);
+
+            var presetBtn = new Border
+            {
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(24, 13, 24, 13),
+                Margin = new Thickness(14, 0, 0, 0),
+                Cursor = Cursors.Hand,
+                Background = B("#66130F22"),
+                BorderBrush = B("#55FFFFFF"),
+                BorderThickness = new Thickness(1)
+            };
+            var preRow = new StackPanel { Orientation = Orientation.Horizontal };
+            preRow.Children.Add(new TextBlock { Text = "\uE9E9", FontFamily = new FontFamily("Segoe MDL2 Assets"), Foreground = B("#E6E1F5"), FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 9, 0) });
+            preRow.Children.Add(new TextBlock { Text = "Presets  â€º", Foreground = B("#F4F2FF"), FontSize = 14, FontWeight = FontWeights.Medium, VerticalAlignment = VerticalAlignment.Center });
+            presetBtn.Child = preRow;
+            presetBtn.MouseLeftButtonUp += (s, e) => SelectPage("presets");
+            presetBtn.MouseEnter += (s, e) => presetBtn.Background = B("#99211A3A");
+            presetBtn.MouseLeave += (s, e) => presetBtn.Background = B("#66130F22");
+            btns.Children.Add(presetBtn);
+
+            hero.Children.Add(btns);
+            Grid.SetRow(hero, 0);
+            g.Children.Add(hero);
+
+            // Bottom floating frosted-glass hardware status bar
+            var hwBar = new Border
+            {
+                CornerRadius = new CornerRadius(13),
+                Padding = new Thickness(22, 13, 22, 13),
+                Background = B("#C8110C1E"),
+                BorderBrush = B("#66EC4899"),
+                BorderThickness = new Thickness(1),
+                Effect = new DropShadowEffect { Color = Color.FromRgb(192, 38, 211), BlurRadius = 18, ShadowDepth = 0, Opacity = 0.28 }
+            };
+
+            var hwGrid = new Grid();
+            for (int i = 0; i < 5; i++) hwGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            // Col 0: Runtime v2.0 + Ready dot
+            var rtStack = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            rtStack.Children.Add(new Border { Width = 3, Height = 28, CornerRadius = new CornerRadius(2), Background = B("#FF4DA6"), Margin = new Thickness(0, 0, 12, 0) });
+            var rtText = new StackPanel();
+            rtText.Children.Add(new TextBlock { Text = "Runtime v6.3", Foreground = Brushes.White, FontWeight = FontWeights.SemiBold, FontSize = 13 });
+            var readyRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
+            readyRow.Children.Add(new Ellipse { Width = 7, Height = 7, Fill = B("#34D399"), Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
+            _homeStatusDotLabel = new TextBlock { Text = "Ready to Play", Foreground = B("#A8A1C4"), FontSize = 11.5 };
+            readyRow.Children.Add(_homeStatusDotLabel);
+            rtText.Children.Add(readyRow);
+            rtStack.Children.Add(rtText);
+            Grid.SetColumn(rtStack, 0);
+            hwGrid.Children.Add(rtStack);
+
+            AddHwCell(hwGrid, 1, "\uE7F4", "RTX 3060", "6 GB VRAM");
+            AddHwCell(hwGrid, 2, "\uE950", "Ryzen 7 5800H", "8 Cores / 16 Threads");
+            AddHwCell(hwGrid, 3, "\uE964", "16 GB RAM", "Dual Channel");
+            AddHwCell(hwGrid, 4, "\uE770", "Windows 10", "Agility 1.614");
+
+            hwBar.Child = hwGrid;
+            Grid.SetRow(hwBar, 1);
+            g.Children.Add(hwBar);
+
+            return g;
+        }
+
+        private void AddHwCell(Grid grid, int col, string glyph, string title, string sub)
+        {
+            var outer = new Border
+            {
+                BorderBrush = B("#22FFFFFF"),
+                BorderThickness = new Thickness(1, 0, 0, 0),
+                Padding = new Thickness(16, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            row.Children.Add(new TextBlock
+            {
+                Text = glyph,
+                FontFamily = new FontFamily("Segoe MDL2 Assets"),
+                Foreground = B("#C7C0DF"),
+                FontSize = 16,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 11, 0)
+            });
+            var sp = new StackPanel();
+            sp.Children.Add(new TextBlock { Text = title, Foreground = Brushes.White, FontWeight = FontWeights.SemiBold, FontSize = 12.5 });
+            sp.Children.Add(new TextBlock { Text = sub, Foreground = B("#968EB3"), FontSize = 11, Margin = new Thickness(0, 1, 0, 0) });
+            row.Children.Add(sp);
+            outer.Child = row;
+            Grid.SetColumn(outer, col);
+            grid.Children.Add(outer);
+        }
+
+        private UIElement BuildPresetsPage()
+        {
+            var sp = MakePage("Optimization Presets", "One-click profiles tuned specifically for your RTX 3060 6 GB Laptop + 16 GB RAM.");
+
+            _cardBalanced = MakePresetTile("6 GB Balanced", "RECOMMENDED", "540p DLSS Performance (Preset K) â€¢ Half Textures â€¢ 4 KiB Small Pool â€¢ 1,280 MB VRAM Cap â€¢ FSR 3 2x â€¢ Mip Bias auto-soft", () => ApplyPreset("6gb_balanced"));
+            _cardUltra = MakePresetTile("6 GB Ultra Speed", "< 45 MS TARGET", "540p DLSS Performance (Preset K) â€¢ Low Textures â€¢ 4 KiB Small Pool â€¢ 1,024 MB VRAM Cap â€¢ FSR 3 2x â€¢ Lowest PCIe load", () => ApplyPreset("6gb_ultra"));
+            _cardQuality = MakePresetTile("High Sharpness", "720P BALANCED", "720p DLSS Balanced (Preset K) â€¢ Half Textures â€¢ 4 KiB Small Pool â€¢ 1,280 MB VRAM Cap â€¢ FSR 3 2x â€¢ Maximum clarity", () => ApplyPreset("quality"));
+
+            sp.Children.Add(_cardBalanced);
+            sp.Children.Add(_cardUltra);
+            sp.Children.Add(_cardQuality);
+
+            return WrapScroll(sp);
+        }
+
+        private Border MakePresetTile(string title, string tag, string desc, Action onClick)
+        {
+            var card = new Border
+            {
+                Background = B("#88181326"),
+                BorderBrush = B("#2EFFFFFF"),
+                BorderThickness = new Thickness(1.5),
+                CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(20, 16, 20, 16),
+                Margin = new Thickness(0, 0, 0, 12),
+                Cursor = Cursors.Hand
+            };
+            var sp = new StackPanel();
+            var top = new StackPanel { Orientation = Orientation.Horizontal };
+            top.Children.Add(new TextBlock { Text = title, Foreground = Brushes.White, FontWeight = FontWeights.Bold, FontSize = 15, VerticalAlignment = VerticalAlignment.Center });
+            var badge = new Border
+            {
+                Background = B("#30FF2E93"),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(8, 2, 8, 2),
+                Margin = new Thickness(10, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            badge.Child = new TextBlock { Text = tag, Foreground = B("#FF8CC6"), FontSize = 10, FontWeight = FontWeights.Bold };
+            top.Children.Add(badge);
+            sp.Children.Add(top);
+            sp.Children.Add(new TextBlock { Text = desc, Foreground = B("#B2ABC9"), FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) });
+            card.Child = sp;
+
+            card.MouseEnter += (s, e) => card.Background = B("#AA221A36");
+            card.MouseLeave += (s, e) => card.Background = B("#88181326");
+            card.MouseLeftButtonUp += (s, e) => onClick();
+            return card;
+        }
+
+        private UIElement BuildDisplayPage()
+        {
+            var sp = MakePage("Display & DLSS", "Resolution scaling, NVIDIA Transformer K model, LOD mip sharpness, and AMD FSR 3 Frame Generation.");
+
+            _cbConsole = MakeCombo(new[] { "series-s", "series-x" });
+            _cbRes = MakeCombo(new[] { "360", "540", "626", "720", "1080", "1440" });
+            _cbDlss = MakeCombo(new[] { "ultraperformance", "performance", "balanced", "quality", "dlaa", "off" });
+            _cbDlssPreset = MakeCombo(new[] { "k", "default", "j", "m" });
+            _cbMipBias = MakeCombo(new[] { "auto-soft", "auto", "0.0", "-0.5", "-1.0" });
+            _cbFgType = MakeCombo(new[] { "fsr", "auto", "dlss", "off" });
+            _cbFgX = MakeCombo(new[] { "2", "0" });
+            _cbFpsCap = MakeCombo(new[] { "60", "30", "120", "1000" });
+
+            AddSettingRow(sp, "Console Profile", "Series S uses lighter shaders & lower VRAM footprint", _cbConsole);
+            AddSettingRow(sp, "Internal Render Height", "540p -> 1080p via DLSS Performance is ideal for 6 GB VRAM", _cbRes);
+            AddSettingRow(sp, "DLSS Super Resolution", "NVIDIA upscaling quality mode", _cbDlss);
+            AddSettingRow(sp, "DLSS Model Preset", "K (Transformer) gives crispest detail at 540p", _cbDlssPreset);
+            AddSettingRow(sp, "Texture Mip LOD Bias", "auto-soft eliminates soft upscaled roads without shimmer", _cbMipBias);
+            AddSettingRow(sp, "Frame Generation", "AMD FSR 3 runs natively on RTX 30-series GPUs", _cbFgType);
+            AddSettingRow(sp, "Frame Gen Multiplier", "2 = 2x Frame Generation (0 disables)", _cbFgX);
+            AddSettingRow(sp, "Frame Rate Cap", "60 prevents menu runaway; 1000 = uncapped", _cbFpsCap);
+
+            var sharpBox = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            _slSharpen = new Slider { Minimum = 0, Maximum = 1.0, Width = 148, TickFrequency = 0.05, IsSnapToTickEnabled = true, VerticalAlignment = VerticalAlignment.Center };
+            _lblSharpen = new TextBlock { Text = "0.00", Foreground = B("#FF78BE"), Width = 38, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            _slSharpen.ValueChanged += (s, e) => { _lblSharpen.Text = _slSharpen.Value.ToString("0.00", CultureInfo.InvariantCulture); MarkCustom(); };
+            sharpBox.Children.Add(_slSharpen);
+            sharpBox.Children.Add(_lblSharpen);
+            AddSettingRow(sp, "NIS Sharpening", "Post-upscale sharpening (0.00 off, 0.25 subtle)", sharpBox);
+
+            _chkHud = MakeToggle("Show F3 Live Stats HUD on Startup");
+            _chkFpsLine = MakeToggle("Show Top-Left FPS / Frame Gen Counter");
+            sp.Children.Add(WrapGlassCard(_chkHud, _chkFpsLine));
+
+            return WrapScroll(sp);
+        }
+
+        private UIElement BuildTexturesPage()
+        {
+            var sp = MakePage("Textures & 6 GB VRAM", "Prevents DXGI local VRAM from exceeding 5,226 MB so render targets stay in fast GDDR6.");
+
+            _cbTexQuality = MakeCombo(new[] { "half", "low", "medium", "high", "full" });
+            _cbPoolSmall = MakeCombo(new[] { "auto", "1", "0" });
+            _cbOwnCardTex = MakeCombo(new[] { "1536", "1280", "1024", "0" });
+            _cbTexPark = MakeCombo(new[] { "1", "0" });
+            _cbTexParkPct = MakeCombo(new[] { "88", "84", "78", "72", "68" });
+
+            AddSettingRow(sp, "Texture Quality", "Half = sharp & balanced; Low = fastest open-world frame time", _cbTexQuality);
+            AddSettingRow(sp, "4 KiB Small-Texture Pool", "auto packs small textures in dedicated 4 KiB blocks (~2.4 GB saved)", _cbPoolSmall);
+            AddSettingRow(sp, "On-Card Texture Cap (MB)", "1280 MB keeps render targets & FSR safely inside 6 GB VRAM", _cbOwnCardTex);
+            AddSettingRow(sp, "Texture Park Mode", "1 = safe PC RAM overflow (do not use mode 2)", _cbTexPark);
+            AddSettingRow(sp, "FSR Park Target (%)", "DXGI budget target before parking overflow textures", _cbTexParkPct);
+
+            _chkStreamRetire = MakeToggle("Fence-Gated 64 KiB Stream Retire (Reclaims unmapped textures cleanly)");
+            sp.Children.Add(WrapGlassCard(_chkStreamRetire));
+
+            return WrapScroll(sp);
+        }
+
+        private UIElement BuildLightingPage()
+        {
+            var sp = MakePage("Lighting & Visuals", "Tames indoor white fog, balances dusk exteriors, and scrubs unbuilt-BVH chromatic spikes.");
+
+            _cbAmbient = MakeCombo(new[] { "0.85", "0.8", "0.6", "1.0", "0" });
+            _cbAmbientAir = MakeCombo(new[] { "0.65", "0.7", "0.55", "1.0", "0" });
+            _cbShadowLift = MakeCombo(new[] { "0.04", "0", "0.10", "0.15", "0.3" });
+
+            AddSettingRow(sp, "Indirect Light Estimate", "0.8 keeps interiors & shaded streets naturally lit", _cbAmbient);
+            AddSettingRow(sp, "Indoor Air Haze Cap", "0.7 removes washed-out white fog inside interiors", _cbAmbientAir);
+            AddSettingRow(sp, "Shadow Lift", "Optional dark-area floor lift (0 = natural contrast)", _cbShadowLift);
+
+            _chkChromaScrub = MakeToggle("Chromatic Probe Scrub (Removes acid-green / cyan / magenta spikes)");
+            _chkSpecular = MakeToggle("Reflection Estimate (Experimental â€” leave off if cars tint green)");
+            _chkBvhMiss = MakeToggle("BVH Miss Guard (Blocks unbuilt ray-tracing structure garbage)");
+            _chkNanScrub = MakeToggle("NaN / Inf Color Scrub (Prevents spreading black bloom blobs)");
+            sp.Children.Add(WrapGlassCard(_chkChromaScrub, _chkSpecular, _chkBvhMiss, _chkNanScrub));
+
+            return WrapScroll(sp);
+        }
+
+        private UIElement BuildEnginePage()
+        {
+            var sp = MakePage("Engine & Telemetry", "Low-level CPU scheduling, descriptor heap write hooks, and last-session performance telemetry.");
+
+            var teleCard = new Border
+            {
+                Background = B("#88181326"),
+                BorderBrush = B("#44EC4899"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(18, 14, 18, 14),
+                Margin = new Thickness(0, 0, 0, 14)
+            };
+            var tsp = new StackPanel();
+            tsp.Children.Add(new TextBlock { Text = "LAST PLAY SESSION TELEMETRY", Foreground = B("#FF78BE"), FontSize = 11, FontWeight = FontWeights.Bold });
+            _telemetryText = new TextBlock { Text = "Scanning latest log...", Foreground = B("#DCD7EE"), FontSize = 12.5, Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap };
+            tsp.Children.Add(_telemetryText);
+            teleCard.Child = tsp;
+            sp.Children.Add(teleCard);
+
+            _cbEngineCore = MakeCombo(new[] { "v4_cnf", "v3_darner" });
+            _cbV4DisplayMode = MakeCombo(new[] { "fullscreen", "windowed" });
+            _cbV4RayTracing = MakeCombo(new[] { "full", "reduced", "off" });
+            _cbV4Res = MakeCombo(new[] { "1920x1080", "1664x936", "1280x720", "default" });
+            _cbV4TexDetail = MakeCombo(new[] { "full", "1 level down", "2 levels down" });
+            _cbV4CpuBoost = MakeCombo(new[] { "balanced_console", "max_fps", "off_stock" });
+            _cbV4DlssPreset = MakeCombo(new[] { "M", "E", "K" });
+            _cbV4CardBudget = MakeCombo(new[] { "default", "4500", "4400", "4350", "4200" });
+            _cbV4StreamBudget = MakeCombo(new[] { "2100", "2200", "2000", "1800", "2500", "default" });
+            _cbV4Workers = MakeCombo(new[] { "8", "7", "6", "5" });
+            _cbV4RtPos = MakeCombo(new[] { "256", "192", "384" });
+            AddSettingRow(sp, "Active Engine Core", "v4_cnf = Shadder v6.3 Unified Core (Hudless FSR FG, Official GTA VI Icon, Zero RAM Leak, 8GB VRAM Mode, RT Fast Trace)", _cbEngineCore);
+            AddSettingRow(sp, "Display Mode (F11 / Alt+Enter)", "fullscreen = Frameless Borderless Fullscreen (no title bar, Direct Flip) | windowed = Resizable window (press F11 or Alt+Enter anytime)", _cbV4DisplayMode);
+            AddSettingRow(sp, "v6 Ray Tracing Mode", "full = console RTGI + RT shadows | reduced = keeps RTGI, turns off heavy RT shadows (+FPS & -VRAM on RTX 3060) | off = max FPS", _cbV4RayTracing);
+            AddSettingRow(sp, "v6 Output Resolution", "1920x1080 = console look | 1664x936 = ~25% lighter GPU/FG load (applied at boot, zero reset leak)", _cbV4Res);
+            AddSettingRow(sp, "v6 Texture Detail", "full = native console textures (fits in 6 GB with v6.1 8GB VRAM Mode + 16/32 MiB slabs) | 1 level down = extra VRAM cushion", _cbV4TexDetail);
+            AddSettingRow(sp, "v6 CPU Draw-Call & Stutter Boost", "balanced_console = native console LOD + clean shadows & zero extra HD vehicle bloat | max_fps = lighter LOD", _cbV4CpuBoost);
+            AddSettingRow(sp, "v6 DLSS Model Preset", "M = DLSS 4.5 Sharp (CNF default, crispest at Performance) | E = Fast CNN (+FPS / -VRAM on RTX 3060) | K = Transformer v1", _cbV4DlssPreset);
+            AddSettingRow(sp, "v6 VRAM Budget (--card-budget)", "default = uses Windows' real 4.9-5.0 GB budget so kept-texture cache works without eviction thrash", _cbV4CardBudget);
+            AddSettingRow(sp, "v6 Stream Budget (MB)", "2100 MB keeps streamed geometry & textures lean on 6 GB cards while preserving Map/UI at 100%", _cbV4StreamBudget);
+            AddSettingRow(sp, "v6 Subrender Threads", "8 matches all physical cores of Ryzen 7 5800H for faster draw recording", _cbV4Workers);
+            AddSettingRow(sp, "v6 Sparse RT Positions (MB)", "256 MB keeps DXR positions mapped cleanly without overflow", _cbV4RtPos);
+
+            _cbPageBufs = MakeCombo(new[] { "3", "4", "0" });
+            AddSettingRow(sp, "v3 Page Buffers Mode", "Mode 3 = sparse reserved buffer pages (Legacy v3 core only)", _cbPageBufs);
+
+            _chkAutoNvHeap = MakeToggle("Auto-Configure NVIDIA 1 GB Shader Heap (0x001ABC0F = 0x40000000, zero manual tools)");
+            _chkHeapHooks = MakeToggle("v3 Descriptor Heap Write Hooks (Legacy v3 core)");
+            _chkAskJoin = MakeToggle("v3 Cost-Based Write-Watch Batching (Legacy v3 core)");
+            _chkTitlePrio = MakeToggle("v3 Cap Title Thread Priority (Legacy v3 core)");
+            _chkHighPrio = MakeToggle("Launch Engine at High OS Priority");
+            sp.Children.Add(WrapGlassCard(_chkAutoNvHeap, _chkHeapHooks, _chkAskJoin, _chkTitlePrio, _chkHighPrio));
+
+            var extraCard = new Border
+            {
+                Background = B("#88181326"),
+                BorderBrush = B("#24FFFFFF"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(11),
+                Padding = new Thickness(16, 12, 16, 12),
+                Margin = new Thickness(0, 8, 0, 0)
+            };
+            var esp = new StackPanel();
+            esp.Children.Add(new TextBlock { Text = "CUSTOM EXTRA SWITCHES (SPACE-SEPARATED KEY=VALUE)", Foreground = B("#9B93B8"), FontSize = 10.5, FontWeight = FontWeights.Bold });
+            _txtExtra = new TextBox
+            {
+                Background = B("#120E1E"),
+                Foreground = Brushes.White,
+                CaretBrush = Brushes.White,
+                BorderBrush = B("#383052"),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(10, 8, 10, 8),
+                Margin = new Thickness(0, 8, 0, 0),
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 12
+            };
+            _txtExtra.TextChanged += (s, e) => MarkCustom();
+            esp.Children.Add(_txtExtra);
+            extraCard.Child = esp;
+            sp.Children.Add(extraCard);
+
+            return WrapScroll(sp);
+        }
+
+        private UIElement BuildToolsPage()
+        {
+            var sp = MakePage("Tools & Paths", "Choose where Shadder keeps your game executable, saves, shader cache, and logs.");
+
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 16) };
+            actions.Children.Add(MakeGlassActionBtn("Save Profile Now", () => { SaveAll(); Toast("Saved shadder-config.ini & shadder-settings.txt"); }));
+            actions.Children.Add(MakeGlassActionBtn("Apply NVIDIA 1 GB Heap", () => { EnsureNvidiaShaderHeap(true); }));
+            actions.Children.Add(MakeGlassActionBtn("Open Logs", () => { ReadControlsIntoConfig(); OpenFolder(_cfg.LogDir); }));
+            actions.Children.Add(MakeGlassActionBtn("Open Saves", () => { ReadControlsIntoConfig(); OpenFolder(_cfg.DataDir); }));
+            actions.Children.Add(MakeGlassActionBtn("Reset Local Folders", () =>
+            {
+                _cfg.DataDir = System.IO.Path.Combine(_rootDir, "data");
+                _cfg.CacheDir = System.IO.Path.Combine(_rootDir, "cache");
+                _cfg.LogDir = System.IO.Path.Combine(_rootDir, "logs");
+                SyncControlsFromConfig();
+                SaveAll();
+                Toast("Paths reset to local Shadder folders");
+            }));
+            sp.Children.Add(actions);
+
+            var pathsCard = WrapGlassCard(
+                MakePathLine("Bundled Engine Binary (Read-Only)", _enginePath),
+                MakeEditablePathRow("Game Executable (game_scarlett_master.exe)", out _txtGameExe, true),
+                MakeEditablePathRow("Saves & Data Folder", out _txtDataDir, false),
+                MakeEditablePathRow("Shader & Pipeline Cache Folder", out _txtCacheDir, false),
+                MakeEditablePathRow("Play Logs Folder", out _txtLogDir, false)
+            );
+            sp.Children.Add(pathsCard);
+
+            return WrapScroll(sp);
+        }
+
+        private UIElement MakeEditablePathRow(string label, out TextBox box, bool isExeFile)
+        {
+            var sp = new StackPanel { Margin = new Thickness(0, 7, 0, 7) };
+            sp.Children.Add(new TextBlock { Text = label.ToUpperInvariant(), Foreground = B("#8F87AD"), FontSize = 10, FontWeight = FontWeights.Bold });
+
+            var g = new Grid { Margin = new Thickness(0, 5, 0, 0) };
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var tb = new TextBox
+            {
+                Background = B("#120E1E"),
+                Foreground = B("#F2EFFC"),
+                CaretBrush = Brushes.White,
+                BorderBrush = B("#383052"),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(10, 7, 10, 7),
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 12,
+                VerticalContentAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(tb, 0);
+            g.Children.Add(tb);
+
+            var browse = new Border
+            {
+                Background = B("#26FFFFFF"),
+                BorderBrush = B("#40FFFFFF"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(7),
+                Padding = new Thickness(14, 7, 14, 7),
+                Margin = new Thickness(8, 0, 0, 0),
+                Cursor = Cursors.Hand,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            browse.Child = new TextBlock { Text = "Browse...", Foreground = Brushes.White, FontSize = 12, FontWeight = FontWeights.SemiBold };
+            browse.MouseEnter += (s, e) => { browse.Background = B("#40FF2E93"); browse.BorderBrush = B("#AAFF4DA6"); };
+            browse.MouseLeave += (s, e) => { browse.Background = B("#26FFFFFF"); browse.BorderBrush = B("#40FFFFFF"); };
+            browse.MouseLeftButtonUp += (s, e) =>
+            {
+                if (isExeFile)
+                {
+                    var dlg = new Microsoft.Win32.OpenFileDialog
+                    {
+                        Title = "Select GTA VI Game Executable (game_scarlett_master.exe)",
+                        Filter = "Executable Files (*.exe)|*.exe|All Files (*.*)|*.*",
+                        FileName = "game_scarlett_master.exe"
+                    };
+                    if (!string.IsNullOrWhiteSpace(tb.Text) && Directory.Exists(System.IO.Path.GetDirectoryName(tb.Text)))
+                        dlg.InitialDirectory = System.IO.Path.GetDirectoryName(tb.Text);
+                    if (dlg.ShowDialog() == true)
+                    {
+                        tb.Text = dlg.FileName;
+                        SaveAll();
+                        Toast("Updated game path");
+                    }
+                }
+                else
+                {
+                    using (var fbd = new System.Windows.Forms.FolderBrowserDialog())
+                    {
+                        fbd.Description = "Choose " + label;
+                        fbd.ShowNewFolderButton = true;
+                        if (!string.IsNullOrWhiteSpace(tb.Text) && Directory.Exists(tb.Text))
+                            fbd.SelectedPath = tb.Text;
+                        if (fbd.ShowDialog() == System.Windows.Forms.DialogResult.OK)
+                        {
+                            tb.Text = fbd.SelectedPath;
+                            SaveAll();
+                            Toast("Updated " + label);
+                        }
+                    }
+                }
+            };
+            Grid.SetColumn(browse, 1);
+            g.Children.Add(browse);
+
+            sp.Children.Add(g);
+            box = tb;
+            return sp;
+        }
+
+        private Border MakeGlassActionBtn(string label, Action onClick)
+        {
+            var b = new Border
+            {
+                Background = B("#991B152C"),
+                BorderBrush = B("#40FFFFFF"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(9),
+                Padding = new Thickness(16, 10, 16, 10),
+                Margin = new Thickness(0, 0, 10, 0),
+                Cursor = Cursors.Hand
+            };
+            b.Child = new TextBlock { Text = label, Foreground = Brushes.White, FontSize = 12.5, FontWeight = FontWeights.SemiBold };
+            b.MouseEnter += (s, e) => { b.Background = B("#CC2B1D47"); b.BorderBrush = B("#AAFF4DA6"); };
+            b.MouseLeave += (s, e) => { b.Background = B("#991B152C"); b.BorderBrush = B("#40FFFFFF"); };
+            b.MouseLeftButtonUp += (s, e) => onClick();
+            return b;
+        }
+
+        private UIElement MakePathLine(string k, string v)
+        {
+            var sp = new StackPanel { Margin = new Thickness(0, 5, 0, 5) };
+            sp.Children.Add(new TextBlock { Text = k.ToUpperInvariant(), Foreground = B("#8F87AD"), FontSize = 10, FontWeight = FontWeights.Bold });
+            sp.Children.Add(new TextBlock { Text = v, Foreground = B("#E6E2F5"), FontSize = 12.5, FontFamily = new FontFamily("Consolas"), Margin = new Thickness(0, 2, 0, 0) });
+            return sp;
+        }
+
+        private StackPanel MakePage(string title, string subtitle)
+        {
+            var sp = new StackPanel { Margin = new Thickness(38, 42, 38, 30) };
+            sp.Children.Add(new TextBlock { Text = title, Foreground = Brushes.White, FontSize = 24, FontWeight = FontWeights.Bold });
+            sp.Children.Add(new TextBlock { Text = subtitle, Foreground = B("#A39BC0"), FontSize = 12.5, Margin = new Thickness(0, 4, 0, 20) });
+            return sp;
+        }
+
+        private ScrollViewer WrapScroll(UIElement content)
+        {
+            return new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        }
+
+        private ComboBox MakeCombo(string[] items)
+        {
+            var cb = new ComboBox { Width = 195, Height = 34, Style = ComboStyle };
+            foreach (var it in items) cb.Items.Add(it);
+            cb.SelectionChanged += (s, e) => MarkCustom();
+            return cb;
+        }
+
+        private CheckBox MakeToggle(string label)
+        {
+            var chk = new CheckBox
+            {
+                Content = new TextBlock { Text = label, Foreground = B("#ECE9F8"), FontSize = 13 },
+                Style = ToggleStyle,
+                Margin = new Thickness(0, 7, 0, 7)
+            };
+            chk.Checked += (s, e) => MarkCustom();
+            chk.Unchecked += (s, e) => MarkCustom();
+            return chk;
+        }
+
+        private void AddSettingRow(StackPanel parent, string label, string hint, UIElement control)
+        {
+            var card = new Border
+            {
+                Background = B("#88181326"),
+                BorderBrush = B("#22FFFFFF"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(11),
+                Padding = new Thickness(18, 12, 18, 12),
+                Margin = new Thickness(0, 0, 0, 8)
+            };
+            var g = new Grid();
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var left = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 18, 0) };
+            left.Children.Add(new TextBlock { Text = label, Foreground = Brushes.White, FontWeight = FontWeights.SemiBold, FontSize = 13.5 });
+            left.Children.Add(new TextBlock { Text = hint, Foreground = B("#968EB3"), FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
+            Grid.SetColumn(left, 0);
+            g.Children.Add(left);
+
+            Grid.SetColumn(control, 1);
+            g.Children.Add(control);
+            card.Child = g;
+            parent.Children.Add(card);
+        }
+
+        private Border WrapGlassCard(params UIElement[] items)
+        {
+            var card = new Border
+            {
+                Background = B("#88181326"),
+                BorderBrush = B("#22FFFFFF"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(11),
+                Padding = new Thickness(18, 10, 18, 10),
+                Margin = new Thickness(0, 6, 0, 8)
+            };
+            var sp = new StackPanel();
+            foreach (var it in items) sp.Children.Add(it);
+            card.Child = sp;
+            return card;
+        }
+
+        private void ApplyPreset(string preset)
+        {
+            _cfg.Preset = preset;
+            if (preset == "6gb_balanced")
+            {
+                _cfg.ConsoleProfile = "series-s"; _cfg.RenderRes = "540"; _cfg.DlssMode = "performance"; _cfg.DlssPreset = "k";
+                _cfg.MipBias = "auto-soft"; _cfg.FrameGenType = "fsr"; _cfg.FrameGenX = "2"; _cfg.FpsCap = "60";
+                _cfg.TextureQuality = "half"; _cfg.PoolSmall = "auto"; _cfg.OwnCardTexMb = "1280"; _cfg.TexPark = "1"; _cfg.TexParkPercent = "72";
+                _cfg.Ambient = "0.8"; _cfg.AmbientAir = "0.7"; _cfg.ChromaScrub = true; _cfg.HeapHooks = true; _cfg.StreamRetire = true; _cfg.AskJoinCost = true; _cfg.TitlePriorityCap = true;
+            }
+            else if (preset == "6gb_ultra")
+            {
+                _cfg.ConsoleProfile = "series-s"; _cfg.RenderRes = "540"; _cfg.DlssMode = "performance"; _cfg.DlssPreset = "k";
+                _cfg.MipBias = "auto-soft"; _cfg.FrameGenType = "fsr"; _cfg.FrameGenX = "2"; _cfg.FpsCap = "60";
+                _cfg.TextureQuality = "low"; _cfg.PoolSmall = "auto"; _cfg.OwnCardTexMb = "1024"; _cfg.TexPark = "1"; _cfg.TexParkPercent = "62";
+                _cfg.Ambient = "0.6"; _cfg.AmbientAir = "0.55"; _cfg.ChromaScrub = true; _cfg.HeapHooks = true; _cfg.StreamRetire = true; _cfg.AskJoinCost = true; _cfg.TitlePriorityCap = true;
+            }
+            else if (preset == "quality")
+            {
+                _cfg.ConsoleProfile = "series-s"; _cfg.RenderRes = "720"; _cfg.DlssMode = "balanced"; _cfg.DlssPreset = "k";
+                _cfg.MipBias = "auto-soft"; _cfg.FrameGenType = "fsr"; _cfg.FrameGenX = "2"; _cfg.FpsCap = "60";
+                _cfg.TextureQuality = "half"; _cfg.PoolSmall = "auto"; _cfg.OwnCardTexMb = "1280"; _cfg.TexPark = "1"; _cfg.TexParkPercent = "72";
+                _cfg.Ambient = "0.8"; _cfg.AmbientAir = "0.7"; _cfg.ChromaScrub = true; _cfg.HeapHooks = true; _cfg.StreamRetire = true;
+            }
+            SyncControlsFromConfig();
+            SaveAll();
+            Toast("Preset applied & saved: " + preset);
+        }
+
+        private void MarkCustom()
+        {
+            if (_updatingUi) return;
+            _cfg.Preset = "custom";
+            HighlightPresetCards();
+        }
+
+        private void HighlightPresetCards()
+        {
+            if (_cardBalanced == null) return;
+            _cardBalanced.BorderBrush = _cfg.Preset == "6gb_balanced" ? B("#FF2E93") : B("#2EFFFFFF");
+            _cardUltra.BorderBrush = _cfg.Preset == "6gb_ultra" ? B("#C026D3") : B("#2EFFFFFF");
+            _cardQuality.BorderBrush = _cfg.Preset == "quality" ? B("#FF2E93") : B("#2EFFFFFF");
+        }
+
+        private void SyncControlsFromConfig()
+        {
+            _updatingUi = true;
+            _cbConsole.SelectedItem = _cfg.ConsoleProfile;
+            _cbRes.SelectedItem = _cfg.RenderRes;
+            _cbDlss.SelectedItem = _cfg.DlssMode;
+            _cbDlssPreset.SelectedItem = _cfg.DlssPreset;
+            _cbMipBias.SelectedItem = _cfg.MipBias;
+            _cbFgType.SelectedItem = _cfg.FrameGenType;
+            _cbFgX.SelectedItem = _cfg.FrameGenX;
+            _cbFpsCap.SelectedItem = _cfg.FpsCap;
+            double sharp;
+            if (double.TryParse(_cfg.Sharpen, NumberStyles.Float, CultureInfo.InvariantCulture, out sharp))
+                _slSharpen.Value = sharp;
+            _lblSharpen.Text = _slSharpen.Value.ToString("0.00", CultureInfo.InvariantCulture);
+            _chkHud.IsChecked = _cfg.ShowHudPanel;
+            _chkFpsLine.IsChecked = _cfg.ShowFpsLine;
+
+            _cbTexQuality.SelectedItem = _cfg.TextureQuality;
+            _cbPoolSmall.SelectedItem = _cfg.PoolSmall;
+            _cbOwnCardTex.SelectedItem = _cfg.OwnCardTexMb;
+            _cbTexPark.SelectedItem = _cfg.TexPark;
+            _cbTexParkPct.SelectedItem = _cfg.TexParkPercent;
+            _chkStreamRetire.IsChecked = _cfg.StreamRetire;
+
+            _cbAmbient.SelectedItem = _cfg.Ambient;
+            _cbAmbientAir.SelectedItem = _cfg.AmbientAir;
+            _cbShadowLift.SelectedItem = _cfg.ShadowLift;
+            _chkChromaScrub.IsChecked = _cfg.ChromaScrub;
+            _chkSpecular.IsChecked = _cfg.AmbientSpecular;
+            _chkBvhMiss.IsChecked = _cfg.BvhMiss;
+            _chkNanScrub.IsChecked = _cfg.NanScrub;
+
+            _cbPageBufs.SelectedItem = _cfg.PageBuffers;
+            if (_cbEngineCore != null) _cbEngineCore.SelectedItem = _cfg.EngineCore;
+            if (_cbV4DisplayMode != null) _cbV4DisplayMode.SelectedItem = _cfg.V4DisplayMode;
+            if (_cbV4RayTracing != null) _cbV4RayTracing.SelectedItem = _cfg.V4RayTracing;
+            if (_cbV4Res != null) _cbV4Res.SelectedItem = _cfg.V4Resolution;
+            if (_cbV4TexDetail != null) _cbV4TexDetail.SelectedItem = _cfg.V4TextureDetail;
+            if (_cbV4CpuBoost != null) _cbV4CpuBoost.SelectedItem = _cfg.V4CpuBoost;
+            if (_cbV4DlssPreset != null) _cbV4DlssPreset.SelectedItem = _cfg.V4DlssPreset;
+            if (_cbV4CardBudget != null) _cbV4CardBudget.SelectedItem = _cfg.V4CardBudgetMb;
+            if (_cbV4StreamBudget != null) _cbV4StreamBudget.SelectedItem = _cfg.V4StreamBudgetMb;
+            if (_cbV4Workers != null) _cbV4Workers.SelectedItem = _cfg.V4SubrenderWorkers;
+            if (_cbV4RtPos != null) _cbV4RtPos.SelectedItem = _cfg.V4RtPositionsMb;
+            if (_chkAutoNvHeap != null) _chkAutoNvHeap.IsChecked = _cfg.AutoNvShaderHeap;
+            _chkHeapHooks.IsChecked = _cfg.HeapHooks;
+            _chkAskJoin.IsChecked = _cfg.AskJoinCost;
+            _chkTitlePrio.IsChecked = _cfg.TitlePriorityCap;
+            _chkHighPrio.IsChecked = _cfg.HighProcessPriority;
+            _txtExtra.Text = _cfg.ExtraSwitches;
+            if (_txtGameExe != null) _txtGameExe.Text = _cfg.GameExe;
+            if (_txtDataDir != null) _txtDataDir.Text = _cfg.DataDir;
+            if (_txtCacheDir != null) _txtCacheDir.Text = _cfg.CacheDir;
+            if (_txtLogDir != null) _txtLogDir.Text = _cfg.LogDir;
+            HighlightPresetCards();
+            _updatingUi = false;
+        }
+
+        private void ReadControlsIntoConfig()
+        {
+            _cfg.ConsoleProfile = (_cbConsole.SelectedItem ?? "series-s").ToString();
+            _cfg.RenderRes = (_cbRes.SelectedItem ?? "540").ToString();
+            _cfg.DlssMode = (_cbDlss.SelectedItem ?? "performance").ToString();
+            _cfg.DlssPreset = (_cbDlssPreset.SelectedItem ?? "k").ToString();
+            _cfg.MipBias = (_cbMipBias.SelectedItem ?? "auto-soft").ToString();
+            _cfg.FrameGenType = (_cbFgType.SelectedItem ?? "fsr").ToString();
+            _cfg.FrameGenX = (_cbFgX.SelectedItem ?? "2").ToString();
+            _cfg.FpsCap = (_cbFpsCap.SelectedItem ?? "60").ToString();
+            _cfg.Sharpen = _slSharpen.Value.ToString("0.00", CultureInfo.InvariantCulture);
+            _cfg.ShowHudPanel = _chkHud.IsChecked == true;
+            _cfg.ShowFpsLine = _chkFpsLine.IsChecked == true;
+
+            _cfg.TextureQuality = (_cbTexQuality.SelectedItem ?? "half").ToString();
+            _cfg.PoolSmall = (_cbPoolSmall.SelectedItem ?? "auto").ToString();
+            _cfg.OwnCardTexMb = (_cbOwnCardTex.SelectedItem ?? "1280").ToString();
+            _cfg.TexPark = (_cbTexPark.SelectedItem ?? "1").ToString();
+            _cfg.TexParkPercent = (_cbTexParkPct.SelectedItem ?? "72").ToString();
+            _cfg.StreamRetire = _chkStreamRetire.IsChecked == true;
+
+            _cfg.Ambient = (_cbAmbient.SelectedItem ?? "0.8").ToString();
+            _cfg.AmbientAir = (_cbAmbientAir.SelectedItem ?? "0.7").ToString();
+            _cfg.ShadowLift = (_cbShadowLift.SelectedItem ?? "0").ToString();
+            _cfg.ChromaScrub = _chkChromaScrub.IsChecked == true;
+            _cfg.AmbientSpecular = _chkSpecular.IsChecked == true;
+            _cfg.BvhMiss = _chkBvhMiss.IsChecked == true;
+            _cfg.NanScrub = _chkNanScrub.IsChecked == true;
+
+            _cfg.PageBuffers = (_cbPageBufs.SelectedItem ?? "3").ToString();
+            if (_cbEngineCore != null) _cfg.EngineCore = (_cbEngineCore.SelectedItem ?? "v4_cnf").ToString();
+            if (_cbV4DisplayMode != null) _cfg.V4DisplayMode = (_cbV4DisplayMode.SelectedItem ?? "fullscreen").ToString();
+            if (_cbV4RayTracing != null) _cfg.V4RayTracing = (_cbV4RayTracing.SelectedItem ?? "full").ToString();
+            if (_cbV4Res != null) _cfg.V4Resolution = (_cbV4Res.SelectedItem ?? "1920x1080").ToString();
+            if (_cbV4TexDetail != null) _cfg.V4TextureDetail = (_cbV4TexDetail.SelectedItem ?? "full").ToString();
+            if (_cbV4CpuBoost != null) _cfg.V4CpuBoost = (_cbV4CpuBoost.SelectedItem ?? "balanced_console").ToString();
+            if (_cbV4DlssPreset != null) _cfg.V4DlssPreset = (_cbV4DlssPreset.SelectedItem ?? "M").ToString();
+            if (_cbV4CardBudget != null) _cfg.V4CardBudgetMb = (_cbV4CardBudget.SelectedItem ?? "default").ToString();
+            if (_cbV4StreamBudget != null) _cfg.V4StreamBudgetMb = (_cbV4StreamBudget.SelectedItem ?? "2100").ToString();
+            if (_cbV4Workers != null) _cfg.V4SubrenderWorkers = (_cbV4Workers.SelectedItem ?? "8").ToString();
+            if (_cbV4RtPos != null) _cfg.V4RtPositionsMb = (_cbV4RtPos.SelectedItem ?? "256").ToString();
+            if (_chkAutoNvHeap != null) _cfg.AutoNvShaderHeap = _chkAutoNvHeap.IsChecked == true;
+            _cfg.HeapHooks = _chkHeapHooks.IsChecked == true;
+            _cfg.AskJoinCost = _chkAskJoin.IsChecked == true;
+            _cfg.TitlePriorityCap = _chkTitlePrio.IsChecked == true;
+            _cfg.HighProcessPriority = _chkHighPrio.IsChecked == true;
+            _cfg.ExtraSwitches = _txtExtra.Text.Trim();
+            if (_txtGameExe != null) _cfg.GameExe = _txtGameExe.Text.Trim();
+            if (_txtDataDir != null && !string.IsNullOrWhiteSpace(_txtDataDir.Text)) _cfg.DataDir = _txtDataDir.Text.Trim();
+            if (_txtCacheDir != null && !string.IsNullOrWhiteSpace(_txtCacheDir.Text)) _cfg.CacheDir = _txtCacheDir.Text.Trim();
+            if (_txtLogDir != null && !string.IsNullOrWhiteSpace(_txtLogDir.Text)) _cfg.LogDir = _txtLogDir.Text.Trim();
+        }
+
+        private void SaveAll()
+        {
+            ReadControlsIntoConfig();
+            _cfg.Save(_configPath);
+            WriteMenuSettingsFile();
+        }
+
+        private void WriteMenuSettingsFile()
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("# Managed by Shadder Launcher; live F1 overlay edits are preserved.");
+            sb.AppendLine("DARNER_MENU_SETTINGS_VERSION=2");
+            sb.AppendLine("DARNER_ADAPTER=NVIDIA GeForce RTX 3060 Laptop GPU");
+            sb.AppendLine("DARNER_MENU_CONSOLE=" + _cfg.ConsoleProfile);
+            sb.AppendLine("DARNER_MENU_S_RES=" + _cfg.RenderRes);
+            sb.AppendLine("DARNER_MENU_DLSS=" + _cfg.DlssMode);
+            sb.AppendLine("DARNER_DLSS_PRESET=" + (_cfg.DlssPreset == "default" ? "" : _cfg.DlssPreset));
+            sb.AppendLine("DARNER_MIP_BIAS=" + _cfg.MipBias);
+            sb.AppendLine("DARNER_MENU_FG_TYPE=" + (_cfg.FrameGenType == "off" ? "fsr" : _cfg.FrameGenType));
+            sb.AppendLine("DARNER_MENU_FRAMEGEN=" + (_cfg.FrameGenType == "off" ? "0" : _cfg.FrameGenX));
+            sb.AppendLine("DARNER_MENU_FPS=" + _cfg.FpsCap);
+            sb.AppendLine("DARNER_SHARPEN=" + _cfg.Sharpen);
+            sb.AppendLine("DARNER_PANEL=" + (_cfg.ShowHudPanel ? "1" : "0"));
+            sb.AppendLine("DARNER_FPS_LINE=" + (_cfg.ShowFpsLine ? "1" : "0"));
+            sb.AppendLine("DARNER_TEXTURE_QUALITY=" + _cfg.TextureQuality);
+            sb.AppendLine("DARNER_AMBIENT=" + _cfg.Ambient);
+            sb.AppendLine("DARNER_AMBIENT_AIR=" + _cfg.AmbientAir);
+            sb.AppendLine("DARNER_AMBIENT_SPECULAR=" + (_cfg.AmbientSpecular ? "1" : ""));
+            sb.AppendLine("DARNER_SHADOW_LIFT=" + _cfg.ShadowLift);
+            sb.AppendLine("DARNER_IME_ENGLISH=1");
+            File.WriteAllText(_menuSettingsPath, sb.ToString(), Encoding.UTF8);
+        }
+
+        private bool EnsureNvidiaShaderHeap(bool forceNotify)
+        {
+            if (!File.Exists(_enginePath)) return false;
+            try
+            {
+                var chk = new ProcessStartInfo
+                {
+                    FileName = _enginePath,
+                    Arguments = "nv-profile --status --exe shadder-v4-engine.exe --exe game_scarlett_master.exe",
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true
+                };
+                string statusOut = "";
+                using (var p = Process.Start(chk))
+                {
+                    if (p != null)
+                    {
+                        statusOut = p.StandardOutput.ReadToEnd() + "\n" + p.StandardError.ReadToEnd();
+                        p.WaitForExit(5000);
+                    }
+                }
+                bool v4Ready = false;
+                bool gameReady = false;
+                foreach (var raw in statusOut.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var line = raw.ToLowerInvariant();
+                    bool has1g = line.Contains("1024 mib") || line.Contains("2048 mib");
+                    if (line.StartsWith("shadder-v4-engine.exe") && has1g) v4Ready = true;
+                    if (line.StartsWith("game_scarlett_master.exe") && has1g) gameReady = true;
+                }
+                if (v4Ready && gameReady)
+                {
+                    if (forceNotify) Toast("NVIDIA 1 GB Shader Heap (0x001ABC0F) is already active!");
+                    return true;
+                }
+
+                // Auto-apply via single UAC elevation (zero NVIDIA Profile Inspector needed)
+                var apply = new ProcessStartInfo
+                {
+                    FileName = _enginePath,
+                    Arguments = "nv-profile --mb 1024 --exe shadder-v4-engine.exe --exe game_scarlett_master.exe",
+                    UseShellExecute = true,
+                    Verb = "runas",
+                    WindowStyle = ProcessWindowStyle.Hidden
+                };
+                using (var elev = Process.Start(apply))
+                {
+                    if (elev != null) elev.WaitForExit(15000);
+                }
+                Toast("Applied NVIDIA 1 GB Shader Heap (0x001ABC0F = 0x40000000)!");
+                return true;
+            }
+            catch
+            {
+                if (forceNotify) Toast("Skipped NVIDIA Shader Heap UAC prompt (you can apply it anytime in Tools).");
+                return false;
+            }
+        }
+
+        private void SyncV4SettingsIni()
+        {
+            try
+            {
+                string titleDir = System.IO.Path.Combine(_cfg.DataDir, "7952987A");
+                Directory.CreateDirectory(titleDir);
+                string iniPath = System.IO.Path.Combine(titleDir, "settings.ini");
+
+                string upscalerMode = "performance";
+                if (_cfg.DlssMode == "ultraperformance") upscalerMode = "ultra performance";
+                else if (_cfg.DlssMode == "balanced") upscalerMode = "balanced";
+                else if (_cfg.DlssMode == "quality") upscalerMode = "quality";
+
+                string fgMode = (_cfg.FrameGenType == "off" || _cfg.FrameGenX == "0") ? "off" : "2x";
+                string fgGen = (_cfg.FrameGenType == "dlss") ? "dlss" : "fsr";
+                string fps = (_cfg.FpsCap == "30" || _cfg.FpsCap == "40" || _cfg.FpsCap == "60") ? _cfg.FpsCap : "60";
+
+                var desired = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    { "resolution", string.IsNullOrWhiteSpace(_cfg.V4Resolution) ? "1920x1080" : _cfg.V4Resolution },
+                    { "frame_rate", fps },
+                    { "upscaler", "dlss" },
+                    { "upscaler_mode", upscalerMode },
+                    { "upscaler_sharpening", "0" },
+                    { "frame_generation", fgMode },
+                    { "frame_generator", fgGen },
+                    { "reflex", "boost" },
+                    { "texture_detail", string.IsNullOrWhiteSpace(_cfg.V4TextureDetail) ? "full" : _cfg.V4TextureDetail },
+                    { "motion_blur", "off" }
+                };
+
+                var untested = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                string boost = string.IsNullOrWhiteSpace(_cfg.V4CpuBoost) ? "balanced_console" : _cfg.V4CpuBoost;
+                if (boost == "balanced_console")
+                {
+                    untested["bvh_quality"] = "default";
+                    untested["rt_lod_light_shadows"] = "default";
+                    untested["rt_dynamic_shadows"] = "default";
+                    untested["lod_scale"] = "0.75";
+                    untested["grass_lod"] = "0.75";
+                    untested["small_cull_threshold"] = "1";
+                    untested["max_tex_upgrades_per_frame"] = "default";
+                    untested["shadow_grass_shadows"] = "low";
+                    untested["shadow_particle_shadows"] = "off";
+                    untested["vehicle_hd_count"] = "default";
+                    untested["tree_tessellation_enabled"] = "off";
+                    untested["water_tessellation_quality"] = "low";
+                    untested["hair_gpu_memory_budget"] = "low";
+                    untested["map_msaa"] = "off";
+                    untested["ssro_sample_count"] = "default";
+                }
+                else if (boost == "max_fps")
+                {
+                    untested["bvh_quality"] = "default";
+                    untested["rt_lod_light_shadows"] = "default";
+                    untested["rt_dynamic_shadows"] = "default";
+                    untested["lod_scale"] = "0.75";
+                    untested["grass_lod"] = "0.5";
+                    untested["small_cull_threshold"] = "2";
+                    untested["max_tex_upgrades_per_frame"] = "default";
+                    untested["shadow_grass_shadows"] = "low";
+                    untested["shadow_particle_shadows"] = "off";
+                    untested["vehicle_hd_count"] = "default";
+                    untested["tree_tessellation_enabled"] = "off";
+                    untested["water_tessellation_quality"] = "low";
+                    untested["hair_gpu_memory_budget"] = "low";
+                    untested["map_msaa"] = "off";
+                    untested["ssro_sample_count"] = "2";
+                }
+                else
+                {
+                    string[] resetKeys = new[] {
+                        "bvh_quality", "rt_lod_light_shadows", "rt_dynamic_shadows", "lod_scale",
+                        "grass_lod", "small_cull_threshold", "max_tex_upgrades_per_frame",
+                        "shadow_grass_shadows", "shadow_particle_shadows", "vehicle_hd_count",
+                        "tree_tessellation_enabled", "water_tessellation_quality", "hair_gpu_memory_budget",
+                        "map_msaa", "ssro_sample_count"
+                    };
+                    foreach (var rk in resetKeys) untested[rk] = "default";
+                }
+
+                var utf8NoBom = new UTF8Encoding(false);
+                if (!File.Exists(iniPath))
+                {
+                    var sb = new StringBuilder();
+                    sb.AppendLine("; Shadder v4.2 Auto-Configured CNF Settings");
+                    sb.AppendLine("[picture]");
+                    foreach (var kv in desired) sb.AppendLine(kv.Key + " = " + kv.Value);
+                    sb.AppendLine();
+                    sb.AppendLine("[untested]");
+                    foreach (var kv in untested) sb.AppendLine(kv.Key + " = " + kv.Value);
+                    File.WriteAllText(iniPath, sb.ToString(), utf8NoBom);
+                    return;
+                }
+
+                var lines = File.ReadAllLines(iniPath);
+                string section = "";
+                var seenPic = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var seenUnt = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var output = new List<string>(lines.Length + desired.Count + untested.Count);
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    string raw = lines[i];
+                    string t = raw.Trim();
+                    if (t.StartsWith("[") && t.EndsWith("]"))
+                    {
+                        if (section == "picture")
+                        {
+                            foreach (var kv in desired)
+                                if (!seenPic.Contains(kv.Key)) output.Add(kv.Key + " = " + kv.Value);
+                        }
+                        else if (section == "untested")
+                        {
+                            foreach (var kv in untested)
+                                if (!seenUnt.Contains(kv.Key)) output.Add(kv.Key + " = " + kv.Value);
+                        }
+                        section = t.Substring(1, t.Length - 2).Trim().ToLowerInvariant();
+                        output.Add(raw);
+                        continue;
+                    }
+                    if ((section == "picture" || section == "untested") && !t.StartsWith(";") && !t.StartsWith("#"))
+                    {
+                        int eq = raw.IndexOf('=');
+                        if (eq > 0)
+                        {
+                            string key = raw.Substring(0, eq).Trim();
+                            string val;
+                            if (section == "picture" && desired.TryGetValue(key, out val))
+                            {
+                                seenPic.Add(key);
+                                output.Add(key + " = " + val);
+                                continue;
+                            }
+                            if (section == "untested" && untested.TryGetValue(key, out val))
+                            {
+                                seenUnt.Add(key);
+                                output.Add(key + " = " + val);
+                                continue;
+                            }
+                        }
+                    }
+                    output.Add(raw);
+                }
+                if (section == "picture")
+                {
+                    foreach (var kv in desired)
+                        if (!seenPic.Contains(kv.Key)) output.Add(kv.Key + " = " + kv.Value);
+                }
+                else if (section == "untested")
+                {
+                    foreach (var kv in untested)
+                        if (!seenUnt.Contains(kv.Key)) output.Add(kv.Key + " = " + kv.Value);
+                }
+                File.WriteAllLines(iniPath, output.ToArray(), utf8NoBom);
+            }
+            catch { }
+        }
+
+        private void LaunchGameV4()
+        {
+            string v4Dir = System.IO.Path.Combine(_rootDir, "engine-v4");
+            string v4Exe = System.IO.Path.Combine(v4Dir, "shadder-v4-engine.exe");
+            if (!File.Exists(v4Exe))
+            {
+                MessageBox.Show("Missing Shadder v4 engine binary:\n" + v4Exe, "Shadder", MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+            if (!File.Exists(_cfg.GameExe))
+            {
+                MessageBox.Show("Missing game executable:\n" + _cfg.GameExe, "Shadder", MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+
+            if (_cfg.AutoNvShaderHeap)
+            {
+                EnsureNvidiaShaderHeap(false);
+            }
+
+            string v4Cache = System.IO.Path.Combine(_rootDir, "cache-v4");
+            Directory.CreateDirectory(v4Cache);
+            Directory.CreateDirectory(_cfg.DataDir);
+            Directory.CreateDirectory(_cfg.LogDir);
+
+            SyncV4SettingsIni();
+
+            string fps = (_cfg.FpsCap == "30" || _cfg.FpsCap == "40" || _cfg.FpsCap == "60") ? _cfg.FpsCap : "60";
+            var args = new StringBuilder();
+            args.Append("run \"").Append(_cfg.GameExe).Append("\" --execute");
+            args.Append(" --console ").Append(_cfg.ConsoleProfile == "series-x" ? "series-x" : "series-s");
+            if (!string.IsNullOrWhiteSpace(_cfg.V4StreamBudgetMb) && _cfg.V4StreamBudgetMb != "default")
+                args.Append(" --stream-budget ").Append(_cfg.V4StreamBudgetMb);
+            if (!string.IsNullOrWhiteSpace(_cfg.V4CardBudgetMb) && _cfg.V4CardBudgetMb != "default")
+                args.Append(" --card-budget ").Append(_cfg.V4CardBudgetMb);
+            args.Append(" -- -skipToIIS");
+
+            try
+            {
+                string logPath = System.IO.Path.Combine(_cfg.LogDir, "shadder-v4-play.log");
+                var psi = new ProcessStartInfo
+                {
+                    FileName = v4Exe,
+                    Arguments = args.ToString(),
+                    WorkingDirectory = v4Dir,
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true
+                };
+                psi.EnvironmentVariables["LARP_CACHE_DIR"] = v4Cache;
+                psi.EnvironmentVariables["LARP_DATA_DIR"] = _cfg.DataDir;
+                psi.EnvironmentVariables["LARP_FRAME_RATE"] = fps;
+                psi.EnvironmentVariables["LARP_DLSS_PATH"] = System.IO.Path.Combine(v4Dir, "dlss");
+                psi.EnvironmentVariables["LARP_FSR_PATH"] = System.IO.Path.Combine(v4Dir, "fsr");
+                psi.EnvironmentVariables["LARP_DLSS_PRESET"] = string.IsNullOrWhiteSpace(_cfg.V4DlssPreset) ? "K" : _cfg.V4DlssPreset;
+                psi.EnvironmentVariables["LARP_SHARPEN_MODE"] = "cas";
+                psi.EnvironmentVariables["LARP_ALIAS_SHARE"] = "1";
+                psi.EnvironmentVariables["LARP_SUBRENDER_WORKERS"] = _cfg.V4SubrenderWorkers;
+                psi.EnvironmentVariables["LARP_RT_POSITIONS_MB"] = _cfg.V4RtPositionsMb;
+                psi.EnvironmentVariables["LARP_RT_FAST_TRACE"] = "1";
+                psi.EnvironmentVariables["LARP_FULLSCREEN"] = string.Equals(_cfg.V4DisplayMode, "windowed", StringComparison.OrdinalIgnoreCase) ? "0" : "1";
+                psi.EnvironmentVariables["LARP_RAY_TRACING"] = string.IsNullOrWhiteSpace(_cfg.V4RayTracing) ? "reduced" : _cfg.V4RayTracing;
+                psi.EnvironmentVariables["LARP_LOW_VRAM"] = "1";
+                psi.EnvironmentVariables["LARP_WARM"] = "used";
+                psi.EnvironmentVariables["LARP_COMPILE_ASYNC"] = "1";
+                psi.EnvironmentVariables["LARP_PIPELINE_DROP_GRACE_MS"] = "2500";
+                psi.EnvironmentVariables["LARP_DRIVER_CACHE_TRIM"] = "1";
+                psi.EnvironmentVariables["LARP_FG_PACE_MADE"] = "1";
+                psi.EnvironmentVariables["LARP_FILLED_LEVELS"] = "1";
+                string bindingsFile = System.IO.Path.Combine(v4Dir, "bindings.ini");
+                if (File.Exists(bindingsFile)) psi.EnvironmentVariables["LARP_MNK_BINDINGS"] = bindingsFile;
+
+                if (!string.IsNullOrWhiteSpace(_cfg.ExtraSwitches))
+                {
+                    foreach (var tok in _cfg.ExtraSwitches.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        int eq = tok.IndexOf('=');
+                        if (eq > 0) psi.EnvironmentVariables[tok.Substring(0, eq)] = tok.Substring(eq + 1);
+                    }
+                }
+
+                var proc = Process.Start(psi);
+                if (proc != null)
+                {
+                    if (_cfg.HighProcessPriority)
+                    {
+                        try { proc.PriorityClass = ProcessPriorityClass.High; } catch { }
+                    }
+                    var logLock = new object();
+                    File.WriteAllText(logPath, "# Shadder v6.3 Unified Core (Hudless FSR FG + GTA VI Icon + CNF/Dilih/Gimzzy/DelusionFix/GWH) â€” " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "\r\n", Encoding.UTF8);
+                    proc.OutputDataReceived += (s, ev) => { if (ev.Data != null) { lock (logLock) { try { File.AppendAllText(logPath, ev.Data + "\r\n"); } catch { } } } };
+                    proc.ErrorDataReceived += (s, ev) => { if (ev.Data != null) { lock (logLock) { try { File.AppendAllText(logPath, "[ERR] " + ev.Data + "\r\n"); } catch { } } } };
+                    proc.BeginOutputReadLine();
+                    proc.BeginErrorReadLine();
+                }
+                if (_homeStatusDotLabel != null) _homeStatusDotLabel.Text = "Running v6.3 (PID " + (proc != null ? proc.Id.ToString() : "?") + ")";
+                Toast("Shadder v6.3 launched â€” F11/Alt+Enter Fullscreen â€¢ F9 HUD â€¢ F10 Settings");
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Failed to launch Shadder v4 Engine:\n" + ex.Message, "Shadder", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private void LaunchGame()
+        {
+            SaveAll();
+            if (_cfg.EngineCore == "v4_cnf")
+            {
+                LaunchGameV4();
+                return;
+            }
+            if (!File.Exists(_enginePath))
+            {
+                MessageBox.Show("Missing engine binary:\n" + _enginePath, "Shadder", MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+            if (!File.Exists(_cfg.GameExe))
+            {
+                MessageBox.Show("Missing game executable:\n" + _cfg.GameExe, "Shadder", MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+
+            var args = new StringBuilder();
+            args.Append("play \"").Append(_cfg.GameExe).Append("\"");
+            if (_cfg.ConsoleProfile == "series-s") args.Append(" --series-s");
+            args.Append(" --dlss ").Append(_cfg.DlssMode);
+            if (_cfg.FrameGenType != "off" && _cfg.FrameGenX != "0")
+                args.Append(" --fg-type ").Append(_cfg.FrameGenType).Append(" --framegen ").Append(_cfg.FrameGenX);
+            args.Append(" --fps ").Append(_cfg.FpsCap);
+
+            Action<string, string> addSet = (k, v) =>
+            {
+                if (!string.IsNullOrEmpty(v))
+                    args.Append(" --set ").Append(k).Append('=').Append(v);
+            };
+
+            addSet("DARNER_DATA_DIR", _cfg.DataDir);
+            addSet("DARNER_CACHE_DIR", _cfg.CacheDir);
+            addSet("DARNER_LOG_DIR", _cfg.LogDir);
+            addSet("DARNER_STREAMLINE_DIR", _cfg.StreamlineDir);
+            addSet("DARNER_FIDELITYFX_DIR", _cfg.FidelityFxDir);
+            addSet("DARNER_MENU_FILE", _menuSettingsPath);
+            addSet("DARNER_MENU_S_RES", _cfg.RenderRes);
+            addSet("DARNER_SHARPEN", _cfg.Sharpen);
+            addSet("DARNER_SHADOW_LIFT", _cfg.ShadowLift);
+            addSet("DARNER_SUBMIT_SPLIT", "2");
+            addSet("DARNER_OFF_LINE", "1");
+            addSet("DARNER_SUBMIT_PIPE", "1");
+            addSet("DARNER_FRONT_SIFT", "1");
+            addSet("DARNER_PRESENT_QUEUE", "1");
+            addSet("DARNER_PLACED_REUSE", "1");
+            addSet("DARNER_LAND_THREADS", "8");
+            addSet("DARNER_LAND_SKIP", "1");
+            addSet("DARNER_SCREEN_WAIT_MS", "500");
+            addSet("DARNER_TEXTURE_SOFT_MB", "1400");
+            addSet("DARNER_TEXTURE_ROOM_PERCENT", "92");
+            addSet("DARNER_SLOT_EVICT_PERCENT", "94");
+            addSet("DARNER_TEXTURE_QUALITY", _cfg.TextureQuality);
+            addSet("DARNER_POOL_SMALL", _cfg.PoolSmall);
+            if (_cfg.OwnCardTexMb != "0") addSet("DARNER_TEX_PARK_OWN_MB", _cfg.OwnCardTexMb);
+            addSet("DARNER_TEX_PARK", _cfg.TexPark);
+            addSet("DARNER_TEX_PARK_PERCENT", _cfg.TexParkPercent);
+            addSet("DARNER_STREAM_RETIRE", _cfg.StreamRetire ? "1" : "0");
+            addSet("DARNER_MIP_BIAS", _cfg.MipBias);
+            addSet("DARNER_AMBIENT", _cfg.Ambient);
+            addSet("DARNER_AMBIENT_AIR", _cfg.AmbientAir);
+            addSet("DARNER_AMBIENT_CHROMA_SCRUB", _cfg.ChromaScrub ? "1" : "0");
+            addSet("DARNER_BVH_MISS", _cfg.BvhMiss ? "1" : "0");
+            addSet("DARNER_NAN_SCRUB", _cfg.NanScrub ? "1" : "0");
+            addSet("DARNER_HEAP_HOOKS", _cfg.HeapHooks ? "1" : "0");
+            addSet("DARNER_ASK_JOIN_COST", _cfg.AskJoinCost ? "1" : "0");
+            addSet("DARNER_TITLE_PRIORITY_MAX", _cfg.TitlePriorityCap ? "0" : "2");
+            addSet("DARNER_PAGE_BUFFERS", _cfg.PageBuffers);
+
+            if (!string.IsNullOrWhiteSpace(_cfg.ExtraSwitches))
+            {
+                foreach (var tok in _cfg.ExtraSwitches.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (tok.Contains("=")) args.Append(" --set ").Append(tok);
+                }
+            }
+
+            try
+            {
+                var psi = new ProcessStartInfo
+                {
+                    FileName = _enginePath,
+                    Arguments = args.ToString(),
+                    WorkingDirectory = System.IO.Path.GetDirectoryName(_cfg.GameExe),
+                    UseShellExecute = false
+                };
+                psi.EnvironmentVariables["DARNER_DATA_DIR"] = _cfg.DataDir;
+                psi.EnvironmentVariables["DARNER_CACHE_DIR"] = _cfg.CacheDir;
+                psi.EnvironmentVariables["DARNER_LOG_DIR"] = _cfg.LogDir;
+                psi.EnvironmentVariables["DARNER_STREAMLINE_DIR"] = _cfg.StreamlineDir;
+                psi.EnvironmentVariables["DARNER_FIDELITYFX_DIR"] = _cfg.FidelityFxDir;
+                psi.EnvironmentVariables["DARNER_MENU_FILE"] = _menuSettingsPath;
+
+                var proc = Process.Start(psi);
+                if (proc != null && _cfg.HighProcessPriority)
+                {
+                    try { proc.PriorityClass = ProcessPriorityClass.High; } catch { }
+                }
+                if (_homeStatusDotLabel != null) _homeStatusDotLabel.Text = "Running (PID " + (proc != null ? proc.Id.ToString() : "?") + ")";
+                Toast("Shadder Engine launched â€” F1 Overlay â€¢ F3 HUD");
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Failed to launch Shadder Engine:\n" + ex.Message, "Shadder", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private void LaunchEngineAction(string verb)
+        {
+            if (!File.Exists(_enginePath)) return;
+            try
+            {
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = _enginePath,
+                    Arguments = verb + " \"" + System.IO.Path.GetDirectoryName(_cfg.GameExe) + "\"",
+                    WorkingDirectory = System.IO.Path.GetDirectoryName(_cfg.GameExe),
+                    UseShellExecute = true
+                });
+                Toast("Started '" + verb + "' in Shadder console.");
+            }
+            catch (Exception ex) { Toast("Failed: " + ex.Message); }
+        }
+
+        private void OpenFolder(string path)
+        {
+            try
+            {
+                if (Directory.Exists(path)) Process.Start("explorer.exe", "\"" + path + "\"");
+                else Toast("Folder not found: " + path);
+            }
+            catch { }
+        }
+
+        private void RefreshTelemetry()
+        {
+            if (_telemetryText == null) return;
+            try
+            {
+                if (!Directory.Exists(_cfg.LogDir)) { _telemetryText.Text = "No log directory found yet."; return; }
+                string v4Log = System.IO.Path.Combine(_cfg.LogDir, "shadder-v4-play.log");
+                if (_cfg.EngineCore == "v4_cnf" && File.Exists(v4Log))
+                {
+                    var fi = new FileInfo(v4Log);
+                    string lastPresent = null, lastFps = null;
+                    using (var fs = new FileStream(fi.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                    {
+                        fs.Seek(Math.Max(0, fs.Length - 262144), SeekOrigin.Begin);
+                        using (var sr = new StreamReader(fs))
+                        {
+                            string line;
+                            while ((line = sr.ReadLine()) != null)
+                            {
+                                if (line.Contains("times between presents over")) lastPresent = line;
+                                else if (line.Contains("ms/frame (")) lastFps = line;
+                            }
+                        }
+                    }
+                    var sb4 = new StringBuilder();
+                    sb4.AppendLine("Log: " + fi.Name + " (" + fi.LastWriteTime.ToString("yyyy-MM-dd HH:mm") + ")");
+                    if (lastFps != null)
+                    {
+                        var m = Regex.Match(lastFps, @"([0-9.]+ fps, [0-9.]+ ms/frame \([^)]+\), \d+ draws/frame)");
+                        if (m.Success) sb4.AppendLine("Performance: " + m.Groups[1].Value);
+                    }
+                    if (lastPresent != null)
+                    {
+                        var m = Regex.Match(lastPresent, @"median ([0-9.]+), 95th percentile ([0-9.]+), 99th ([0-9.]+), longest ([0-9.]+)");
+                        if (m.Success) sb4.AppendLine("Pacing: median " + m.Groups[1].Value + " ms  |  p95 " + m.Groups[2].Value + " ms  |  longest " + m.Groups[4].Value + " ms");
+                    }
+                    _telemetryText.Text = sb4.ToString().Trim();
+                    return;
+                }
+                var latest = new DirectoryInfo(_cfg.LogDir).GetFiles("darner-play-*.log").OrderByDescending(f => f.LastWriteTime).FirstOrDefault();
+                if (latest == null) { _telemetryText.Text = "No play logs yet â€” click Play Game to start."; return; }
+
+                string lastFrame = null, lastLedger = null, lastCard = null;
+                using (var fs = new FileStream(latest.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                {
+                    fs.Seek(Math.Max(0, fs.Length - 262144), SeekOrigin.Begin);
+                    using (var sr = new StreamReader(fs))
+                    {
+                        string line;
+                        while ((line = sr.ReadLine()) != null)
+                        {
+                            if (line.Contains("frame times:")) lastFrame = line;
+                            else if (line.Contains("DXGI local used")) lastLedger = line;
+                            else if (line.Contains("card time of the title's lists")) lastCard = line;
+                        }
+                    }
+                }
+                var sb = new StringBuilder();
+                sb.AppendLine("Log: " + latest.Name + " (" + latest.LastWriteTime.ToString("yyyy-MM-dd HH:mm") + ")");
+                if (lastFrame != null)
+                {
+                    var m = Regex.Match(lastFrame, @"median ([0-9.]+) ms, p95 ([0-9.]+),.*longest ([0-9.]+)");
+                    if (m.Success) sb.AppendLine("Frame Time: median " + m.Groups[1].Value + " ms  |  p95 " + m.Groups[2].Value + " ms  |  longest " + m.Groups[3].Value + " ms");
+                }
+                if (lastCard != null)
+                {
+                    var m = Regex.Match(lastCard, @"frames: ([0-9.]+ ms in \d+ lists)");
+                    if (m.Success) sb.AppendLine("GPU Work: " + m.Groups[1].Value);
+                }
+                if (lastLedger != null)
+                {
+                    var m = Regex.Match(lastLedger, @"DXGI local used (\d+) of budget (\d+) MB.*DXGI used (\d+) MB");
+                    if (m.Success) sb.AppendLine("Memory: VRAM " + m.Groups[1].Value + " / " + m.Groups[2].Value + " MB  |  Shared " + m.Groups[3].Value + " MB");
+                }
+                _telemetryText.Text = sb.ToString().Trim();
+            }
+            catch (Exception ex) { _telemetryText.Text = "Telemetry unavailable: " + ex.Message; }
+        }
+
+        private void Toast(string msg)
+        {
+            if (_toastBanner == null) return;
+            _toastText.Text = msg;
+            var anim = new DoubleAnimationUsingKeyFrames();
+            anim.KeyFrames.Add(new EasingDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(180))));
+            anim.KeyFrames.Add(new DiscreteDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(2600))));
+            anim.KeyFrames.Add(new EasingDoubleKeyFrame(0.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(3100))));
+            _toastBanner.BeginAnimation(OpacityProperty, anim);
+        }
+    }
+
+    public static class Program
+    {
+        [STAThread]
+        public static void Main()
+        {
+            var app = new Application();
+            app.Run(new MainWindow());
+        }
+    }
+}
+
