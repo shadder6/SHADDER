@@ -446,7 +446,10 @@ pub(crate) struct State {
     /// its array (`crate::tablefill`): a persistent table is bound again
     /// at whatever slot with no fill, and its list stands while nothing
     /// wrote into it.
-    persistent: Vec<Box<Built>>,
+    persistent: crate::host::FastMap<u32, Box<Built>>,
+    /// Recycled [`Built`] allocations from drained `persistent` entries, capped at
+    /// [`BUILT_POOL_MOST`] so idle lists do not accumulate unbounded memory.
+    built_pool: Vec<Box<Built>>,
     /// What stands in a list's place while [`State::stand`] has it: a list
     /// is taken out and put back by its pointer, at every bind of a table.
     lent: Option<Box<Built>>,
@@ -825,7 +828,13 @@ impl State {
         // The lists name the slots given back: built again at their next
         // bind (the tables stay described).
         self.table_slots.iter_mut().flatten().for_each(|s| s.built.made = false);
-        self.persistent.iter_mut().for_each(|b| b.made = false);
+        for (_, mut b) in self.persistent.drain() {
+            b.reuse();
+            if self.built_pool.len() < BUILT_POOL_MOST {
+                self.built_pool.push(b);
+            }
+        }
+        crate::host::Reuse::reuse(&mut self.persistent);
         self.singles.1.clear();
         self.list_views.clear();
         self.tables_gone = true;
@@ -892,15 +901,10 @@ impl State {
 /// fill is at another point of the list than the fill before. A single
 /// slot of the list's own is taken again for the same record, as at a walk
 /// again. A list no word of which changed keeps its place too.
-/// A persistent table's copy in a list that goes this many list resets unused is given back.
-const IDLE_RESETS: u8 = 16;
-
 #[derive(Default)]
 struct Built {
     /// It holds a list.
     made: bool,
-    /// List resets since this copy was last built (frees unused copies after IDLE_RESETS).
-    idle: u8,
     /// Where it stands: the part of the title's list, the host list
     /// ([`HostList::id`]), the state's serial in the order of lists
     /// ([`State::live`]), the view heap (`heap_key`), the persistent
@@ -997,11 +1001,43 @@ struct SlotTable {
     built: Box<Built>,
 }
 
+/// Max capacity kept per vector inside a [`Built`] across list resets.
+const BUILT_KEEP_BYTES: usize = 4 << 10;
+/// Max recycled [`Built`] boxes kept per idle [`State`].
+const BUILT_POOL_MOST: usize = 8;
+
+fn reuse_built_vec<T>(v: &mut Vec<T>) {
+    if v.capacity().saturating_mul(std::mem::size_of::<T>()) > BUILT_KEEP_BYTES {
+        *v = Vec::new();
+    } else {
+        v.clear();
+    }
+}
+
+impl Built {
+    /// Empties the built list and drops oversized per-vector capacities so
+    /// idle command lists do not retain megabytes of descriptor-table scratch.
+    fn reuse(&mut self) {
+        self.made = false;
+        self.prior = false;
+        self.owed = 0;
+        reuse_built_vec(&mut self.entries);
+        reuse_built_vec(&mut self.owing);
+        reuse_built_vec(&mut self.at);
+        reuse_built_vec(&mut self.words);
+        reuse_built_vec(&mut self.bytes);
+        reuse_built_vec(&mut self.records);
+        reuse_built_vec(&mut self.before);
+        reuse_built_vec(&mut self.before_bytes);
+        reuse_built_vec(&mut self.found);
+    }
+}
+
 impl SlotTable {
     fn forget(&mut self) {
         self.table = 0;
         self.described = Described::None;
-        self.built.made = false;
+        self.built.reuse();
     }
 }
 
@@ -2061,7 +2097,8 @@ impl State {
             root_uav_slots,
             table_slots,
             persistent,
-            lent: _,
+            built_pool,
+            lent,
             singles,
             list_views,
             tables_gone,
@@ -2117,15 +2154,17 @@ impl State {
         live.end();
         seen.clear();
         root_uav_slots.reuse();
-        // (Kept with their vectors' room: a list reset forgets them.)
+        // (Kept with bounded vectors' room: a list reset forgets them.)
         table_slots.iter_mut().flatten().for_each(SlotTable::forget);
-        for b in persistent.iter_mut() {
-            b.made = false;
-            if b.idle < IDLE_RESETS {
-                b.idle += 1;
-            } else if b.words.capacity() != 0 {
-                **b = Built::default();
+        for (_, mut b) in persistent.drain() {
+            b.reuse();
+            if built_pool.len() < BUILT_POOL_MOST {
+                built_pool.push(b);
             }
+        }
+        persistent.reuse();
+        if let Some(b) = lent.as_mut() {
+            b.reuse();
         }
         singles.0 = 0;
         singles.1.reuse();
@@ -5379,7 +5418,6 @@ impl State {
             (built.part, built.list, built.live, built.heap, built.writes) =
                 (self.part, list.id(), self.live.serial(), heap_key, writes);
             (built.counts, built.count, built.layout, built.made) = (now, count, layout, true);
-            built.idle = 0;
             tablefill::add(if matches!(described, Described::Persistent(_)) { N::BuiltPersistent } else { N::BuiltTransient }, 1);
             tablefill::add(N::Entries, built.entries.len() as u64);
             tablefill::add(N::Bytes, built.bytes.len() as u64);
@@ -5612,11 +5650,8 @@ impl State {
         match at {
             At::Slot(slot) => &mut self.table_slots[usize::from(compute)][usize::from(slot)].built,
             At::Persistent(i) => {
-                let i = i as usize;
-                if self.persistent.len() <= i {
-                    self.persistent.resize_with(i + 1, Box::default);
-                }
-                &mut self.persistent[i]
+                let pool = &mut self.built_pool;
+                self.persistent.entry(i).or_insert_with(|| pool.pop().unwrap_or_default())
             }
         }
     }
@@ -5625,7 +5660,7 @@ impl State {
     fn built_ref(&self, compute: bool, at: At) -> &Built {
         match at {
             At::Slot(slot) => &self.table_slots[usize::from(compute)][usize::from(slot)].built,
-            At::Persistent(i) => &self.persistent[i as usize],
+            At::Persistent(i) => &self.persistent[&i],
         }
     }
 

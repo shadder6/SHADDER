@@ -1652,8 +1652,10 @@ fn placed_record(handle: u64, view: View) {
     write_words(handle, i, generation, Some(carried));
     // With padding normalized (`normalize_placed_desc`), a newly streamed texture placed
     // where a freed texture of the same shape was reuses the same record ID; force-remake
-    // the shader-visible slot so the old texture's release cannot null the live texture.
-    if let Some((heap, index)) = shader_slot(handle)
+    // the shader-visible slot for textures only (buffers are built at draw time and must
+    // not take the remake lock thousands of times per frame).
+    if !host.is_buffer()
+        && let Some((heap, index)) = shader_slot(handle)
         && let Some(Some(host)) = heap.host.get()
     {
         host.remake(index, handle, host::By::Write);

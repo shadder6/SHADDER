@@ -1301,11 +1301,11 @@ pub(crate) fn present(
     let mut hitch_spike = false;
     if let Some(last) = p.last.replace(now) {
         p.step = now.duration_since(last);
-        // Shadder v6.0: skip interpolating across heavy streaming/city hitches (>85 ms)
-        // so FSR 3.1.6 never smears a stuck-frame shadow behind fast vehicles, and keep
-        // the pacer clamp tight (66 ms) on top of Dilih's GPU-anchored pacer.
-        hitch_spike = p.step > Duration::from_millis(85);
-        let step = p.step.clamp(Duration::from_millis(4), Duration::from_millis(66));
+        // Shadder v6.5: skip interpolating across slow/hitch frames (>60 ms / <16.7 base fps)
+        // so FSR 3.1.6 optical flow never smears or duplicates rear car bumpers on disoccluded
+        // roads during fast driving, and keep the pacer clamp tight (60 ms).
+        hitch_spike = p.step > Duration::from_millis(60);
+        let step = p.step.clamp(Duration::from_millis(4), Duration::from_millis(60));
         p.interval = (p.interval + step) / 2;
     }
     let inputs = held(&SUBMITTED).take();
@@ -1393,7 +1393,7 @@ pub(crate) fn present(
     // Why the generation failed, if it did.
     let mut failure: Option<String> = None;
     let swap_chain = p.swap_chain.as_raw();
-    let frame_ms = p.step.as_secs_f32() * 1000.0;
+    let frame_ms = (p.step.as_secs_f32() * 1000.0).clamp(1.0, 60.0);
     // The colour without the interface is only wanted where the interface is no plane of the present.
     let hudless = if over.is_empty() { hudless } else { None };
     let ran = p.run(host, |list| {

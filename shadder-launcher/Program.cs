@@ -214,8 +214,9 @@ namespace ShadderLauncher
                 ConsoleProfile = "series-s";
                 DlssMode = "performance";
                 V4RayTracing = "reduced";
-                V4StreamBudgetMb = "2400";
-                Sharpen = "0.25";
+                V4StreamBudgetMb = "2050";
+                V4RtPositionsMb = "192";
+                Sharpen = "0.2";
             }
             else if (hw.VramGb > 6 && hw.VramGb <= 8)
             {
@@ -223,8 +224,9 @@ namespace ShadderLauncher
                 ConsoleProfile = "series-s";
                 DlssMode = "balanced";
                 V4RayTracing = "reduced";
-                V4StreamBudgetMb = "default";
-                Sharpen = "0.25";
+                V4StreamBudgetMb = "2400";
+                V4RtPositionsMb = "256";
+                Sharpen = "0.2";
             }
             else if (hw.VramGb > 8)
             {
@@ -233,8 +235,9 @@ namespace ShadderLauncher
                 DlssMode = "quality";
                 V4RayTracing = "full";
                 V4StreamBudgetMb = "default";
+                V4RtPositionsMb = "512";
                 V4CpuBoost = "off_stock";
-                Sharpen = "0.20";
+                Sharpen = "0.2";
             }
         }
 
@@ -247,7 +250,7 @@ namespace ShadderLauncher
         public string FrameGenType = "fsr";
         public string FrameGenX = "2";
         public string FpsCap = "60";
-        public string Sharpen = "0.25";
+        public string Sharpen = "0.2";
         public bool ShowHudPanel = true;
         public bool ShowFpsLine = true;
 
@@ -274,9 +277,9 @@ namespace ShadderLauncher
         public string ExtraSwitches = "";
         public string EngineCore = "v4_cnf";
         public string V4CardBudgetMb = "default";
-        public string V4StreamBudgetMb = "2400";
+        public string V4StreamBudgetMb = "2050";
         public string V4SubrenderWorkers = "8";
-        public string V4RtPositionsMb = "256";
+        public string V4RtPositionsMb = "192";
         public string V4DlssPreset = "K";
         public string V4Resolution = "1920x1080";
         public string V4TextureDetail = "full";
@@ -1072,7 +1075,7 @@ namespace ShadderLauncher
             var rtStack = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             rtStack.Children.Add(new Border { Width = 3, Height = 28, CornerRadius = new CornerRadius(2), Background = B("#FF4DA6"), Margin = new Thickness(0, 0, 12, 0) });
             var rtText = new StackPanel();
-            rtText.Children.Add(new TextBlock { Text = "Runtime v6.4", Foreground = Brushes.White, FontWeight = FontWeights.SemiBold, FontSize = 13 });
+            rtText.Children.Add(new TextBlock { Text = "Runtime v6.5", Foreground = Brushes.White, FontWeight = FontWeights.SemiBold, FontSize = 13 });
             var readyRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
             readyRow.Children.Add(new Ellipse { Width = 7, Height = 7, Fill = B("#34D399"), Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
             _homeStatusDotLabel = new TextBlock { Text = "Ready to Play", Foreground = B("#A8A1C4"), FontSize = 11.5 };
@@ -1282,10 +1285,10 @@ namespace ShadderLauncher
             _cbV4CpuBoost = MakeCombo(new[] { "balanced_console", "max_fps", "off_stock" });
             _cbV4DlssPreset = MakeCombo(new[] { "K", "E", "M" });
             _cbV4CardBudget = MakeCombo(new[] { "default", "4500", "4400", "4350", "4200" });
-            _cbV4StreamBudget = MakeCombo(new[] { "default", "2400", "2800", "3200", "2200", "2100" });
+            _cbV4StreamBudget = MakeCombo(new[] { "default", "2050", "2100", "2200", "2400", "2800", "3200" });
             _cbV4Workers = MakeCombo(new[] { "8", "7", "6", "5", "4" });
-            _cbV4RtPos = MakeCombo(new[] { "256", "192", "384" });
-            AddSettingRow(sp, "Active Engine Core", "v4_cnf = Shadder v6.4 Unified Core (VIEW_SHAPES, HEAP_AHEAD, HUD-less FSR FG, Auto-TAA Off, Texture/Menu Fixes, Zero RAM Leak)", _cbEngineCore);
+            _cbV4RtPos = MakeCombo(new[] { "192", "256", "384", "512" });
+            AddSettingRow(sp, "Active Engine Core", "v4_cnf = Shadder v6.5 Unified Core (6GB Green-VRAM Tuned, Anti-Ghost FSR FG, AVX2 Copyback, RwLock RT, Zero RAM Leak)", _cbEngineCore);
             AddSettingRow(sp, "Display Mode (F11 / Alt+Enter)", "fullscreen = Frameless Borderless Fullscreen (no title bar, Direct Flip) | windowed = Resizable window (press F11 or Alt+Enter anytime)", _cbV4DisplayMode);
             AddSettingRow(sp, "v6 Ray Tracing Mode", "full = console RTGI + RT shadows (10+ GB GPUs) | reduced = keeps RTGI, disables heavy RT shadows (+FPS & -VRAM on 6-8 GB GPUs) | off = max FPS", _cbV4RayTracing);
             AddSettingRow(sp, "v6 Output Resolution", "1920x1080 = console look | 1664x936 = ~25% lighter GPU/FG load (applied at boot via LARP_RESOLUTION)", _cbV4Res);
@@ -1563,7 +1566,7 @@ namespace ShadderLauncher
             if (preset == "6gb_balanced")
             {
                 _cfg.ConsoleProfile = "series-s"; _cfg.RenderRes = "540"; _cfg.DlssMode = "performance"; _cfg.DlssPreset = "k"; _cfg.V4DlssPreset = "K";
-                _cfg.V4RayTracing = "reduced"; _cfg.V4StreamBudgetMb = "2400"; _cfg.V4CpuBoost = "balanced_console"; _cfg.Sharpen = "0.25";
+                _cfg.V4RayTracing = "reduced"; _cfg.V4StreamBudgetMb = "2050"; _cfg.V4RtPositionsMb = "192"; _cfg.V4CpuBoost = "balanced_console"; _cfg.Sharpen = "0.2";
                 _cfg.MipBias = "auto-soft"; _cfg.FrameGenType = "fsr"; _cfg.FrameGenX = "2"; _cfg.FpsCap = "60";
                 _cfg.TextureQuality = "half"; _cfg.PoolSmall = "auto"; _cfg.OwnCardTexMb = "1280"; _cfg.TexPark = "1"; _cfg.TexParkPercent = "72";
                 _cfg.Ambient = "0.8"; _cfg.AmbientAir = "0.7"; _cfg.ChromaScrub = true; _cfg.HeapHooks = true; _cfg.StreamRetire = true; _cfg.AskJoinCost = true; _cfg.TitlePriorityCap = true;
@@ -1571,7 +1574,7 @@ namespace ShadderLauncher
             else if (preset == "6gb_ultra")
             {
                 _cfg.ConsoleProfile = "series-s"; _cfg.RenderRes = "540"; _cfg.DlssMode = "performance"; _cfg.DlssPreset = "k"; _cfg.V4DlssPreset = "K";
-                _cfg.V4RayTracing = "off"; _cfg.V4StreamBudgetMb = "2200"; _cfg.V4CpuBoost = "max_fps"; _cfg.Sharpen = "0.25";
+                _cfg.V4RayTracing = "off"; _cfg.V4StreamBudgetMb = "2050"; _cfg.V4RtPositionsMb = "192"; _cfg.V4CpuBoost = "max_fps"; _cfg.Sharpen = "0.2";
                 _cfg.MipBias = "auto-soft"; _cfg.FrameGenType = "fsr"; _cfg.FrameGenX = "2"; _cfg.FpsCap = "60";
                 _cfg.TextureQuality = "low"; _cfg.PoolSmall = "auto"; _cfg.OwnCardTexMb = "1024"; _cfg.TexPark = "1"; _cfg.TexParkPercent = "62";
                 _cfg.Ambient = "0.6"; _cfg.AmbientAir = "0.55"; _cfg.ChromaScrub = true; _cfg.HeapHooks = true; _cfg.StreamRetire = true; _cfg.AskJoinCost = true; _cfg.TitlePriorityCap = true;
@@ -1579,7 +1582,7 @@ namespace ShadderLauncher
             else if (preset == "quality")
             {
                 _cfg.ConsoleProfile = "series-x"; _cfg.RenderRes = "720"; _cfg.DlssMode = "quality"; _cfg.DlssPreset = "k"; _cfg.V4DlssPreset = "K";
-                _cfg.V4RayTracing = "full"; _cfg.V4StreamBudgetMb = "default"; _cfg.V4CpuBoost = "off_stock"; _cfg.Sharpen = "0.20";
+                _cfg.V4RayTracing = "full"; _cfg.V4StreamBudgetMb = "default"; _cfg.V4RtPositionsMb = "512"; _cfg.V4CpuBoost = "off_stock"; _cfg.Sharpen = "0.2";
                 _cfg.MipBias = "auto-soft"; _cfg.FrameGenType = "fsr"; _cfg.FrameGenX = "2"; _cfg.FpsCap = "60";
                 _cfg.TextureQuality = "half"; _cfg.PoolSmall = "auto"; _cfg.OwnCardTexMb = "1536"; _cfg.TexPark = "1"; _cfg.TexParkPercent = "80";
                 _cfg.Ambient = "0.8"; _cfg.AmbientAir = "0.7"; _cfg.ChromaScrub = true; _cfg.HeapHooks = true; _cfg.StreamRetire = true;
@@ -1828,12 +1831,15 @@ namespace ShadderLauncher
                 string fgGen = (_cfg.FrameGenType == "dlss") ? "dlss" : "fsr";
                 string fps = (_cfg.FpsCap == "30" || _cfg.FpsCap == "40" || _cfg.FpsCap == "60") ? _cfg.FpsCap : "60";
 
-                string sharpVal = "0.25";
+                // Snap sharpening to valid engine enum choices: off, 0.1..0.9, 1
+                string sharpVal = "0.2";
                 double sParsed;
                 if (double.TryParse(_cfg.Sharpen, NumberStyles.Float, CultureInfo.InvariantCulture, out sParsed))
                 {
-                    sParsed = Math.Max(0.0, Math.Min(1.0, sParsed));
-                    sharpVal = sParsed.ToString("0.00", CultureInfo.InvariantCulture);
+                    int tenths = (int)Math.Round(Math.Max(0.0, Math.Min(1.0, sParsed)) * 10.0);
+                    if (tenths <= 0) sharpVal = "off";
+                    else if (tenths >= 10) sharpVal = "1";
+                    else sharpVal = (tenths / 10.0).ToString("0.0", CultureInfo.InvariantCulture);
                 }
                 var desired = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
                 {
@@ -1855,8 +1861,9 @@ namespace ShadderLauncher
                     untested["bvh_quality"] = "default";
                     untested["rt_lod_light_shadows"] = "default";
                     untested["rt_dynamic_shadows"] = "default";
-                    untested["lod_scale"] = "default";
-                    untested["grass_lod"] = "0.8";
+                    untested["lod_scale"] = "0.75";
+                    untested["grass_lod"] = "0.75";
+                    untested["tex_lod_scale_global"] = "1";
                     untested["small_cull_threshold"] = "1";
                     untested["max_tex_upgrades_per_frame"] = "default";
                     untested["shadow_grass_shadows"] = "low";
@@ -1875,6 +1882,7 @@ namespace ShadderLauncher
                     untested["rt_dynamic_shadows"] = "default";
                     untested["lod_scale"] = "0.75";
                     untested["grass_lod"] = "0.5";
+                    untested["tex_lod_scale_global"] = "1";
                     untested["small_cull_threshold"] = "2";
                     untested["max_tex_upgrades_per_frame"] = "default";
                     untested["shadow_grass_shadows"] = "low";
@@ -1890,7 +1898,7 @@ namespace ShadderLauncher
                 {
                     string[] resetKeys = new[] {
                         "bvh_quality", "rt_lod_light_shadows", "rt_dynamic_shadows", "lod_scale",
-                        "grass_lod", "small_cull_threshold", "max_tex_upgrades_per_frame",
+                        "grass_lod", "tex_lod_scale_global", "small_cull_threshold", "max_tex_upgrades_per_frame",
                         "shadow_grass_shadows", "shadow_particle_shadows", "vehicle_hd_count",
                         "tree_tessellation_enabled", "water_tessellation_quality", "hair_gpu_memory_budget",
                         "map_msaa", "ssro_sample_count"
@@ -2015,7 +2023,7 @@ namespace ShadderLauncher
             try
             {
                 // Timestamped non-overwriting log file (prunes beyond newest 20 runs)
-                string logPath = System.IO.Path.Combine(_cfg.LogDir, "shadder-v6.4-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".log");
+                string logPath = System.IO.Path.Combine(_cfg.LogDir, "shadder-v6.5-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".log");
                 try
                 {
                     var oldLogs = new DirectoryInfo(_cfg.LogDir).GetFiles("shadder-v6*.log")
@@ -2076,14 +2084,14 @@ namespace ShadderLauncher
                         try { proc.PriorityClass = ProcessPriorityClass.High; } catch { }
                     }
                     var logLock = new object();
-                    File.WriteAllText(logPath, "# Shadder v6.4 Unified Core (VIEW_SHAPES + HEAP_AHEAD + Texture/Menu/TAA Fixes + HUD-less FSR FG) - " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " | " + HardwareInfo.Current.GpuShortName + " (" + HardwareInfo.Current.VramLabel + ") | " + HardwareInfo.Current.CpuShortName + "\r\n", Encoding.UTF8);
+                    File.WriteAllText(logPath, "# Shadder v6.5 Unified Core (6GB Green-VRAM + Anti-Ghost FSR FG + AVX2 Copyback + RwLock RT + Texture/Menu/TAA Fixes) - " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " | " + HardwareInfo.Current.GpuShortName + " (" + HardwareInfo.Current.VramLabel + ") | " + HardwareInfo.Current.CpuShortName + "\r\n", Encoding.UTF8);
                     proc.OutputDataReceived += (s, ev) => { if (ev.Data != null) { lock (logLock) { try { File.AppendAllText(logPath, ev.Data + "\r\n"); } catch { } } } };
                     proc.ErrorDataReceived += (s, ev) => { if (ev.Data != null) { lock (logLock) { try { File.AppendAllText(logPath, "[ERR] " + ev.Data + "\r\n"); } catch { } } } };
                     proc.BeginOutputReadLine();
                     proc.BeginErrorReadLine();
                 }
-                if (_homeStatusDotLabel != null) _homeStatusDotLabel.Text = "Running v6.4 (PID " + (proc != null ? proc.Id.ToString() : "?") + ")";
-                Toast("Shadder v6.4 launched \u2014 F11/Alt+Enter Fullscreen \u2022 F9 HUD \u2022 F10 Settings");
+                if (_homeStatusDotLabel != null) _homeStatusDotLabel.Text = "Running v6.5 (PID " + (proc != null ? proc.Id.ToString() : "?") + ")";
+                Toast("Shadder v6.5 launched \u2014 F11/Alt+Enter Fullscreen \u2022 F9 HUD \u2022 F10 Settings");
             }
             catch (Exception ex)
             {

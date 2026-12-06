@@ -1367,7 +1367,7 @@ fn progress_panel(made: u64, of: u64) -> crate::overlay::Panel {
             Row {
                 band: Band::Plain,
                 spans: vec![
-                    Span { column: 0, text: "SHADDER v6.4  Pipelines".into(), tone: Tone::Fixed },
+                    Span { column: 0, text: "SHADDER v6.5  Pipelines".into(), tone: Tone::Fixed },
                     Span { column: COLUMNS - count.len() as u16, text: count, tone: Tone::Value },
                 ],
             },

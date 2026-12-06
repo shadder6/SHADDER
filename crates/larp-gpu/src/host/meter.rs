@@ -376,7 +376,7 @@ impl Meter {
         }
         let _ = &self.caption;
         // Shadder v6.0: pure SHADDER window header (no "Americas | larp-dilih" prefix).
-        let text = format!("SHADDER v6.4 - {fps:.0} fps | {ms:.1} ms | {draws:.0} draws");
+        let text = format!("SHADDER v6.5 - {fps:.0} fps | {ms:.1} ms | {draws:.0} draws");
         let mut text: Vec<u16> = text.encode_utf16().collect();
         text.push(0);
         // Setting the text waits for the window's thread (a title thread,

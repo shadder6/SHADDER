@@ -1,15 +1,15 @@
-# SHADDER v6.4
+# SHADDER v6.5
 
-**SHADDER v6.4** is a performance-focused Windows Direct3D 12 runtime fork & WPF launcher built for smooth, low-stutter playback on mid-range and 6 GBâ€“8 GB VRAM GPUs (including laptops like RTX 3060 Laptop / 16 GB RAM).
+**SHADDER v6.5** is a performance-focused Windows Direct3D 12 runtime fork & WPF launcher built for smooth, low-stutter playback on mid-range and 6 GB–8 GB VRAM GPUs (including laptops like RTX 3060 Laptop / 16 GB RAM).
 
-> **Download Ready-to-Play Build:** Grab **`SHADDER-v6.4-Windows.zip`** from [**GitHub Releases**](https://github.com/shadder6/SHADDER/releases).
+> **Download Ready-to-Play Build:** Grab **`SHADDER-v6.5-Windows.zip`** from [**GitHub Releases**](https://github.com/shadder6/SHADDER/releases).
 
 ---
 
 ## Quick Start (For Players)
 
-1. Download **`SHADDER-v6.4-Windows.zip`** from [**Releases**](https://github.com/shadder6/SHADDER/releases) and extract it to a short folder path (for example `D:\Shadder`).
-2. *(Optional â€” Recommended)* Double-click **`Install-Upscalers.cmd`** once to fetch official, SHA-256-verified NVIDIA DLSS & AMD FSR 3.1.6 DLLs directly from NVIDIA and AMD.
+1. Download **`SHADDER-v6.5-Windows.zip`** from [**Releases**](https://github.com/shadder6/SHADDER/releases) and extract it to a short folder path (for example `D:\Shadder`).
+2. *(Optional — Recommended)* Double-click **`Install-Upscalers.cmd`** once to fetch official, SHA-256-verified NVIDIA DLSS & AMD FSR 3.1.6 DLLs directly from NVIDIA and AMD.
 3. Launch **`Shadder.exe`**, select your own legally dumped base game folder (`game_scarlett_master.exe`), and click **Launch**.
 4. Read **[HOW-TO-PLAY.txt](HOW-TO-PLAY.txt)** for first-launch pipeline compilation info, `F10` / `F11` overlay controls, and troubleshooting.
 
@@ -17,14 +17,13 @@
 
 ---
 
-## Key v6.4 Highlights
+## Key v6.5 Highlights
 
-- **HUD-less Frame Generation (`hudless.rs`):** Captures the clean pre-UI color surface at `INTERFACE_COMPOSITE` for FSR 3.1.6 / DLSS Frame Generation â€” eliminating minimap-aligned vehicle trails and HUD ghosting.
-- **Zero-Artifact Upscaling:** Defaults to DLSS Preset K with bounded CAS sharpening (`LARP_SHARPEN_MODE=cas`, default off) to eliminate neon green edge artifacts on water, bridges, and foliage.
-- **6 GB / 8 GB Low-VRAM Residency Engine:** Tightened card-shadow working-set cap (`256 MiB` including "before" twins), reduced RT shadow overhead while preserving RTGI (`LARP_RT_FAST_TRACE=1`), 1-slot DLSS/FSR reset caches, and descriptor RAM leak elimination (up to 16.7 GB RAM saved).
-- **Zero-Stutter Pipeline & Barrier Pipeline:** Targeted per-resource ray-tracing UAV barriers, removal of the 5-second GPU `settle()` stall, 4-worker compiler cap on 16 GB systems, OOM-safe async pipeline compilation, and graceful 2.5s pipeline drop grace.
-- **Audio & Input Polish:** MXCSR denormal flush & audio placement fixes, optional `LARP_AUDIO_LOCK=1`, and 400 ms `F10` menu stick-drift protection.
-- **Native WPF Launcher (`shadder-launcher/`):** Portable `Shadder.exe` with auto-tuned presets, one-click official upscaler installer, and clean config management.
+- **6 GB Green-VRAM Tuning & Stutter Elimination:** Reclaims ~400–600 MB VRAM on 6 GB laptops (`V4StreamBudgetMb=2050`, `V4RtPositionsMb=192`, `CARD_MOST_LOW_VRAM=320 MiB`, `lod_scale=0.75`, `grass_lod=0.75`) while keeping `tex_lod_scale_global=1` + valid `0.2` CAS sharpening so textures stay razor-sharp and VRAM stays firmly GREEN under Windows WDDM limits (preventing PCIe paging cliffs).
+- **Anti-Ghost Fast-Driving FSR 3.1.6 FG (`dlssfg.rs` + `hudless.rs`):** Tightened FSR Frame Generation hitch/interpolation threshold (`60 ms` / `16.7 base fps` floor + clamped `frame_ms`) alongside HUD-less pre-UI capture, preventing rear-bumper double-shadow ghosting during high-speed driving.
+- **CPU Hot-Path Optimizations (Zero Shader Recompile):** Scoped `placed_record()` texture-slot remakes strictly to textures (eliminating per-buffer lock contention), ported AVX2 SIMD GPU copy-back diffing (`changed_runs_avx2`), switched RT acceleration structure lookup (`MAP`) to concurrent `RwLock` with cached GPU addresses, and replaced dense per-list `Vec<Box<Built>>` with `FastMap` + bounded recycle pools.
+- **Crystal-Clear Textures, Instant Map/Pause Menu & Auto-TAA Off:** Full `VIEW_SHAPES`, `HEAP_AHEAD`, 100 ms rising-edge `Esc`/`Map` tap hold, and automatic game-TAA disable under DLSS/FSR.
+- **Dynamic-Hardware WPF Launcher (`shadder-launcher/`):** Portable `Shadder.exe` detects each user's real GPU/VRAM/CPU/RAM/OS, snaps settings to valid engine enums (zero warnings), and writes timestamped non-overwriting logs.
 
 ---
 
@@ -52,7 +51,7 @@ Output binary: `Shadder.exe`.
 
 ## Credits & Upstream Projects
 
-SHADDER v6.4 builds upon the open-source LARP ecosystem and community optimizations from:
+SHADDER v6.5 builds upon the open-source LARP ecosystem and community optimizations from:
 - **Upstream LARP / CNF** (GPL-3.0)
 - **DropItLikeItsHot** (`ricerboy/dropitlikeitshot`)
 - **DelusionFix** (`DelusionalWizard/DelusionFix`)
