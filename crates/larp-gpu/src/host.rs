@@ -704,6 +704,20 @@ pub(crate) fn references(object: &impl Interface) -> u32 {
 
 /// Once a second, before a submission starts: lets go of what nothing
 /// names any more (copies of windows of title memory).
+/// Minimum free physical RAM (MiB) required before making optional card-side
+/// shadow copies (`LARP_HOST_RAM_FLOOR_MB`, default 768, `0` disables).
+pub(crate) fn host_ram_ok() -> bool {
+    static FLOOR: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    let floor_mb = *FLOOR.get_or_init(|| {
+        std::env::var("LARP_HOST_RAM_FLOOR_MB")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .unwrap_or(768)
+            .min(1 << 26)
+    });
+    floor_mb == 0 || available_physical_ram().map_or(true, |a| (a >> 20) >= floor_mb)
+}
+
 fn sweep() {
     tick();
     // Staged views, every few frames (`crate::descriptor::stage`).
@@ -720,6 +734,9 @@ fn sweep() {
     }
     crate::pipeline::save_lists_soon();
     crate::shadow::let_go_idle();
+    let done = finished();
+    crate::shadow::trim_uploads(done, now);
+    crate::heapfeed::trim_uploads(done, now);
 }
 
 /// The number of the last submission finished (waited for, or landed).
@@ -12191,9 +12208,7 @@ fn wait_card(event: HANDLE, what: &'static str) {
     }
     #[cfg(not(feature = "diagnostics"))]
     {
-        let _ = what;
-        // SAFETY: an event of ours.
-        unsafe { WaitForSingleObject(event, INFINITE) };
+        cardwait::wait(event, what);
     }
 }
 
@@ -13796,7 +13811,7 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
             CLASS,
-            w!("SHADDER v6.3"),
+            w!("SHADDER v6.4"),
             WS_OVERLAPPEDWINDOW | WS_VISIBLE,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
@@ -13823,5 +13838,7 @@ fn pump() {
 
 #[cfg(test)]
 pub(crate) mod wait_test_support;
+/// Sliced release-build GPU fence waits with device-removed detection.
+mod cardwait;
 /// The frame meter's methods ([`Meter`]).
 mod meter;

@@ -224,8 +224,9 @@ const CARD_LEAST: u64 = 1 << 20;
 /// The most bytes of copies in the card's memory (their "before" twins not
 /// counted: a copy shaders write takes its size twice).
 const CARD_MOST: u64 = 1024 << 20;
-// Shadder v6.3: keep total card copies (including "before" twins) under ~384 MiB on 6 GB cards.
-const CARD_MOST_LOW_VRAM: u64 = 256 << 20;
+// Shadder v6.4: restore 512 MiB cap for card-side shadow copies on 6 GB cards
+// (v6.3's 256 MiB cap + twins rejected card copies once CARD_BYTES[1] > 256 MiB).
+const CARD_MOST_LOW_VRAM: u64 = 512 << 20;
 
 /// Bytes alive of copies' card sides, and of their "before" twins.
 static CARD_BYTES: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
@@ -272,17 +273,15 @@ fn card_for(size: u64) -> Option<ID3D12Resource> {
     if !host.card_ready() {
         return None;
     }
+    if !crate::host::host_ram_ok() {
+        return None;
+    }
     // Only while the card has room by the layer's budget
     // (`crate::cardmem::may_place`), and [`CARD_MOST`] at most.
     if !crate::cardmem::may_place(size) {
         return None;
     }
-    let total_with_twins = if crate::cardmem::low_vram() {
-        CARD_BYTES[1].load(Ordering::Relaxed)
-    } else {
-        0
-    };
-    if CARD_BYTES[0].fetch_add(size, Ordering::Relaxed) + size + total_with_twins > most {
+    if CARD_BYTES[0].fetch_add(size, Ordering::Relaxed) + size > most {
         CARD_BYTES[0].fetch_sub(size, Ordering::Relaxed);
         return None;
     }
@@ -3607,6 +3606,16 @@ static OWNED_SENDS: Mutex<Sends> = Mutex::new(Sends {
     sends: Vec::new(),
     staging: crate::staging::Staging::new("upload memory of buffer objects and taken buffers", crate::bufobj::upload_memory),
 });
+
+pub(crate) fn trim_uploads(finished: u64, now: u64) {
+    let released = match OWNED_SENDS.try_lock() {
+        Ok(mut sends) => sends.staging.trim(finished, now),
+        Err(_) => return,
+    };
+    if !released.is_empty() {
+        tracing::debug!(arenas = released.len(), "buffer objects: released idle upload arenas");
+    }
+}
 /// Whether [`OWNED_SENDS`] may hold any (asked at every submission).
 static OWNED_WAITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 

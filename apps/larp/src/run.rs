@@ -41,6 +41,7 @@ pub fn run(
     // pipeline (`larp_gpu::pipeline`, "wait for every pipeline").
     if let Some(heartbeat) = larp_loader::watchdog_heartbeat(image.base(), &prepared.original_hash) {
         larp_hle::modules::d3d12x::feed_watchdog_at(heartbeat);
+        larp_hle::stallfeed::start(heartbeat);
     }
     quiet_title_watchdog(image.base(), &prepared.original_hash);
     // The program is mapped from the copy `load` wrote: the file's bytes
@@ -142,6 +143,8 @@ pub fn run(
         }
         larp_hle::modules::gameinput::install_dualsense_triggers();
     }
+    // Reserve a low-4 GiB virtual cushion before the host GPU driver initializes.
+    larp_hle::modules::xmem::reserve_low4g_cushion();
     // Which processors title threads run on, before anything starts one.
     larp_hle::modules::placement::start();
     // The settings file before the hooks that read it.

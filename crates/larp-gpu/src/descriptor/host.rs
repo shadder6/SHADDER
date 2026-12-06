@@ -30,6 +30,7 @@ const NULL_KIND_BUF_SRV: u8 = 2;
 const NULL_KIND_BUF_UAV: u8 = 3;
 const NULL_KIND_DEFAULT_SRV: u8 = 4;
 const NULL_KIND_BUF_UAV_RAW: u8 = 5;
+const NULL_KIND_BUF_UAV_FLOAT: u8 = 6;
 
 fn null_kind_for(view: &View) -> u8 {
     let is_buffer = |r: &usize| crate::resource::buffer_bytes(*r as crate::object::This).is_some();
@@ -46,6 +47,8 @@ fn null_kind_for(view: &View) -> u8 {
 fn null_kind_buf_uav(view: &View) -> u8 {
     if null_uav_buffer_raw(view) {
         NULL_KIND_BUF_UAV_RAW
+    } else if matches!(unordered_format(view).and_then(channels), Some(Channels::Float)) {
+        NULL_KIND_BUF_UAV_FLOAT
     } else {
         NULL_KIND_BUF_UAV
     }
@@ -3673,7 +3676,7 @@ pub(super) fn null_for(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE) {
     let desc = if buffer {
         null_uav_buffer_desc(view)
     } else {
-        null_uav_desc(dimension)
+        null_uav_desc(dimension, unordered_format(view))
     };
     // SAFETY: a slot of our heap; a null resource is allowed with a desc.
     unsafe {
@@ -3687,8 +3690,41 @@ pub(super) fn null_for(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE) {
     crate::shows::wrote(at, None, "null");
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Channels {
+    Float,
+    Unsigned,
+    Signed,
+}
+
+fn channels(format: u32) -> Option<Channels> {
+    Some(match crate::resource::pc_format(format) {
+        3 | 7 | 12 | 17 | 22 | 25 | 30 | 36 | 42 | 47 | 50 | 57 | 62 => Channels::Unsigned,
+        4 | 8 | 14 | 18 | 32 | 38 | 43 | 52 | 59 | 64 => Channels::Signed,
+        1..=65 | 67 | 85..=93 | 115..=117 => Channels::Float,
+        _ => return None,
+    })
+}
+
+fn unordered_format(view: &View) -> Option<u32> {
+    let format = match view {
+        View::Unordered(_, _, Some(desc)) => desc[0],
+        View::Placed(true, resource, desc) if desc[0] == 0 => resource[8],
+        View::Placed(true, _, desc) => desc[0],
+        _ => 0,
+    };
+    (format != 0).then_some(format)
+}
+
+fn null_uav_format(format: Option<u32>) -> DXGI_FORMAT {
+    match format.and_then(channels) {
+        Some(Channels::Float) => DXGI_FORMAT_R32_FLOAT,
+        _ => DXGI_FORMAT_R32_UINT,
+    }
+}
+
 /// Raw and structured buffer UAVs expect a raw null descriptor (`R32_TYPELESS` + `FLAG_RAW`);
-/// typed buffer UAVs expect `R32_UINT`. Prevents D3D12 UB / NVIDIA TDR on null RWByteAddressBuffer slots.
+/// typed buffer UAVs expect float or uint matching the shader handle's channel class.
 fn null_uav_buffer_raw(view: &View) -> bool {
     !matches!(view_elements(view), Some((0, false, format)) if format != 0)
 }
@@ -3708,20 +3744,17 @@ fn null_uav_buffer_desc(view: &View) -> D3D12_UNORDERED_ACCESS_VIEW_DESC {
         }
     } else {
         D3D12_UNORDERED_ACCESS_VIEW_DESC {
-            Format: DXGI_FORMAT_R32_UINT,
+            Format: null_uav_format(unordered_format(view)),
             ViewDimension: D3D12_UAV_DIMENSION_BUFFER,
             ..Default::default()
         }
     }
 }
 
-/// A null texture UAV of the title's view dimension (1D, 1D or 2D arrays,
-/// 3D), 2D if it names none: a 2D null view where the shader writes a 3D
-/// texture is a mismatch GPU-based validation reports (the world's wind
-/// field, CS_CopyWindFieldBeforeUpdateWithSmooth).
-fn null_uav_desc(dimension: Option<u32>) -> D3D12_UNORDERED_ACCESS_VIEW_DESC {
+/// A null texture UAV of the title's view dimension and channel class (float vs uint).
+fn null_uav_desc(dimension: Option<u32>, format: Option<u32>) -> D3D12_UNORDERED_ACCESS_VIEW_DESC {
     let mut desc = D3D12_UNORDERED_ACCESS_VIEW_DESC {
-        Format: DXGI_FORMAT_R32_UINT,
+        Format: null_uav_format(format),
         ViewDimension: D3D12_UAV_DIMENSION_TEXTURE2D,
         ..Default::default()
     };

@@ -13,21 +13,29 @@
 
 use std::cell::RefCell;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
+use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
 use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RESERVE, PAGE_EXECUTE_READ, PAGE_READWRITE, VirtualAlloc, VirtualProtect};
+use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
 use crate::detour::{DetourError, call_site};
 
 /// A site: the function its call named, and what runs after it (with the
-/// call's rcx and the site's cookie).
-#[derive(Clone, Copy)]
+/// call's rcx and the site's cookie). Written once before its call is patched,
+/// read lock-free on every invocation.
 struct Site {
-    callee: usize,
-    after: fn(usize, usize),
-    cookie: usize,
+    callee: AtomicUsize,
+    after: AtomicUsize,
+    cookie: AtomicUsize,
 }
 
-static SITES: Mutex<Vec<Site>> = Mutex::new(Vec::new());
+const MOST: usize = 256;
+static SITES: [Site; MOST] =
+    [const { Site { callee: AtomicUsize::new(0), after: AtomicUsize::new(0), cookie: AtomicUsize::new(0) } }; MOST];
+static TAKEN: AtomicUsize = AtomicUsize::new(0);
+static TAKING: Mutex<()> = Mutex::new(());
+static ROUTINE_PANICS: AtomicU64 = AtomicU64::new(0);
 
 thread_local! {
     /// The calls under way on this thread: site, return address, rcx.
@@ -36,13 +44,30 @@ thread_local! {
 
 extern "C" fn enter(site: usize, back: usize, first: usize) -> usize {
     UNDER_WAY.with_borrow_mut(|calls| calls.push((site, back, first)));
-    SITES.lock().unwrap_or_else(|e| e.into_inner())[site].callee
+    SITES[site].callee.load(Ordering::Acquire)
 }
 
 extern "C" fn leave() -> usize {
-    let (site, back, first) = UNDER_WAY.with_borrow_mut(|calls| calls.pop()).expect("a call that was entered");
-    let site = SITES.lock().unwrap_or_else(|e| e.into_inner())[site];
-    (site.after)(first, site.cookie);
+    let Some((site, back, first)) = UNDER_WAY.try_with(|c| c.try_borrow_mut().ok().and_then(|mut c| c.pop())).ok().flatten()
+    else {
+        tracing::error!("larp: after-call stub reached with no call entered on this thread; aborting");
+        std::process::abort();
+    };
+    let s = &SITES[site];
+    // SAFETY: stored by `call_after` from a `fn(usize, usize)` before patching.
+    let after = unsafe { std::mem::transmute::<usize, fn(usize, usize)>(s.after.load(Ordering::Acquire)) };
+    let cookie = s.cookie.load(Ordering::Relaxed);
+    if let Err(p) = std::panic::catch_unwind(move || after(first, cookie)) {
+        let n = ROUTINE_PANICS.fetch_add(1, Ordering::Relaxed) + 1;
+        if n <= 16 {
+            let what = p
+                .downcast_ref::<&str>()
+                .map(|s| (*s).to_owned())
+                .or_else(|| p.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "(non-string panic)".into());
+            tracing::error!(site, panics = n, "after-call routine panicked ({what}); skipped");
+        }
+    }
     back
 }
 
@@ -109,9 +134,17 @@ pub unsafe fn call_after(target: usize, old: &[u8; 5], after: fn(usize, usize), 
     const STUB: usize = 24;
     let callee = (target + 5).wrapping_add_signed(i32::from_le_bytes([old[1], old[2], old[3], old[4]]) as isize);
     let site = {
-        let mut sites = SITES.lock().unwrap_or_else(|e| e.into_inner());
-        sites.push(Site { callee, after, cookie });
-        sites.len() - 1
+        let _taking = TAKING.lock().unwrap_or_else(|e| e.into_inner());
+        let site = TAKEN.load(Ordering::Relaxed);
+        if site >= MOST {
+            return Err(DetourError::NoRoom(target));
+        }
+        let s = &SITES[site];
+        s.callee.store(callee, Ordering::Release);
+        s.after.store(after as usize, Ordering::Release);
+        s.cookie.store(cookie, Ordering::Release);
+        TAKEN.store(site + 1, Ordering::Release);
+        site
     };
     // `mov r11, site; mov rax, thunk; jmp rax`, in a page of its own.
     let mut code = [0xCCu8; STUB];
@@ -130,6 +163,7 @@ pub unsafe fn call_after(target: usize, old: &[u8; 5], after: fn(usize, usize), 
         std::ptr::copy_nonoverlapping(code.as_ptr(), stub as *mut u8, STUB);
         let mut was = 0u32;
         VirtualProtect(stub as *const _, STUB, PAGE_EXECUTE_READ, &mut was);
+        FlushInstructionCache(GetCurrentProcess(), stub as *const _, STUB);
         call_site(target, old, stub)
     }
 }

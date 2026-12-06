@@ -237,11 +237,20 @@ pub(crate) fn took(which: usize) {
     }
 }
 
+/// True if any thread has noted an active layer wait (lock, GPU fence, line, wide refresh, or pipeline).
+pub fn our_wait_open() -> bool {
+    let taken = TAKEN.load(Relaxed).min(SLOTS as u32) as usize;
+    (0..taken).any(|i| {
+        let w = Doing::from(SLOT[i].what.load(Relaxed));
+        !matches!(w, Doing::Nothing | Doing::Idle)
+    })
+}
+
 /// The seconds without a new frame after which the stall is said
 /// (`LARP_STALL_S`, 20 by default; 0: never).
 fn after_s() -> u64 {
     static S: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
-    *S.get_or_init(|| std::env::var("LARP_STALL_S").ok().and_then(|v| v.parse().ok()).unwrap_or(20))
+    *S.get_or_init(|| std::env::var("LARP_STALL_S").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(20))
 }
 
 /// Starts the thread that watches for stalls, once.

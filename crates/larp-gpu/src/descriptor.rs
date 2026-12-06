@@ -11,6 +11,7 @@ use crate::object::{self, DESCRIPTOR_HEAP, E_INVALIDARG, HRESULT, Iid, Object, T
 use crate::resource::{Memory, PAGEABLE_IIDS};
 
 pub(crate) mod host;
+mod setnames;
 pub(crate) mod stage;
 
 /// Offline translation as on a host whose view heap ends in the null slot
@@ -771,8 +772,12 @@ fn placed_words(shape: u32, address: u64) -> [u32; 2] {
 fn placed_of(i: u32, generation: u32) -> Option<View> {
     let payload = payload(i, generation);
     let bits = payload & ((1 << PLACED_ADDRESS_BITS) - 1);
+    let shape_idx = (payload >> PLACED_ADDRESS_BITS) as usize;
+    if generation >> KIND_SHIFT != MIP && shape_idx == setnames::FRAMED_SHAPE as usize {
+        return setnames::view(bits);
+    }
     let address = if generation >> KIND_SHIFT == MIP { crate::mips::from_record(bits) } else { bits };
-    let &(unordered, resource, rest) = shape_at((payload >> PLACED_ADDRESS_BITS) as usize)?;
+    let &(unordered, resource, rest) = shape_at(shape_idx)?;
     let mut desc = [0u32; 16];
     desc[..10].copy_from_slice(&rest[..10]);
     (desc[10], desc[11]) = (address as u32, (address >> 32) as u32);
@@ -809,7 +814,12 @@ impl Views {
             Ok(n) => return Some(n),
             Err(place) => place,
         };
-        if self.shapes >= SHAPES {
+        let max_shapes = if setnames::enabled() {
+            setnames::FRAMED_SHAPE as usize
+        } else {
+            SHAPES
+        };
+        if self.shapes >= max_shapes {
             return None;
         }
         let at = self.shapes;
@@ -895,12 +905,24 @@ fn words_for(view: View) -> [u32; 2] {
             {
                 return mip_words(shape, address);
             }
-            if address >> PLACED_ADDRESS_BITS == 0
-                && let Some(shape) = shape_number(shape)
-            {
-                #[cfg(feature = "diagnostics")]
-                NAMED_WHOLE[1].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                return placed_words(shape, address);
+            if address >> PLACED_ADDRESS_BITS == 0 {
+                if resource[0] == 1 && setnames::enabled() {
+                    let h = shape_hash(&shape);
+                    if let Ok(n) = shape_indexed(&shape, h) {
+                        return placed_words(n, address);
+                    }
+                    if !stage::per_frame(&view) || setnames::recurring(h) {
+                        if let Some(n) = shape_number(shape) {
+                            return placed_words(n, address);
+                        }
+                    } else if let Some(ring_name) = setnames::name(&view) {
+                        return placed_words(setnames::FRAMED_SHAPE, ring_name);
+                    }
+                } else if let Some(shape) = shape_number(shape) {
+                    #[cfg(feature = "diagnostics")]
+                    NAMED_WHOLE[1].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    return placed_words(shape, address);
+                }
             }
         }
         _ => {}
@@ -1628,6 +1650,15 @@ fn placed_record(handle: u64, view: View) {
     let [i, generation] = words_for(view);
     let carried = stage::carry(&host, i, generation);
     write_words(handle, i, generation, Some(carried));
+    // With padding normalized (`normalize_placed_desc`), a newly streamed texture placed
+    // where a freed texture of the same shape was reuses the same record ID; force-remake
+    // the shader-visible slot so the old texture's release cannot null the live texture.
+    if let Some((heap, index)) = shader_slot(handle)
+        && let Some(Some(host)) = heap.host.get()
+    {
+        host.remake(index, handle, host::By::Write);
+        return;
+    }
     mirror(handle, host::By::Write);
 }
 

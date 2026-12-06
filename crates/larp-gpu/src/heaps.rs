@@ -49,7 +49,7 @@
 
 use std::collections::BTreeMap;
 use std::ffi::c_void;
-use std::sync::Mutex;
+use std::sync::{Condvar, Mutex, OnceLock};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use windows::Win32::Graphics::Direct3D12::*;
@@ -161,43 +161,50 @@ fn take(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
                 h.free.insert(at + len, n - len);
             }
             h.free_bytes -= len;
+            let heap = h.heap.clone();
+            let free_all: u64 = pool.heaps.iter().flatten().map(|h| h.free_bytes).sum();
+            let has_empty = pool.heaps.iter().flatten().any(Heap::empty);
+            drop(pools);
+            ahead_maybe(kind, free_all, has_empty);
+            return Some((heap, i, at));
+        }
+        if pool.refused {
+            return None;
+        }
+    }
+    // Serialize concurrent on-demand heap creations of the same kind so a burst of
+    // worker threads does not call CreateHeap 5x in parallel (stutter + RAM spike).
+    static MAKING: [Mutex<()>; 4] = [const { Mutex::new(()) }; 4];
+    let _making = MAKING[kind as usize].lock().unwrap_or_else(|e| e.into_inner());
+    {
+        let mut pools = pools();
+        let pool = &mut pools[kind as usize];
+        let fullest = pool
+            .heaps
+            .iter()
+            .enumerate()
+            .filter_map(|(i, h)| {
+                let h = h.as_ref()?;
+                let (&at, &n) = h.free.iter().find(|&(_, &n)| n >= len)?;
+                Some((h.free_bytes, i, at, n))
+            })
+            .min_by_key(|&(free, ..)| free);
+        if let Some((_, i, at, n)) = fullest
+            && let Some(h) = pool.heaps[i].as_mut()
+        {
+            h.free.remove(&at);
+            if n > len {
+                h.free.insert(at + len, n - len);
+            }
+            h.free_bytes -= len;
             return Some((h.heap.clone(), i, at));
         }
         if pool.refused {
             return None;
         }
     }
-    let desc = D3D12_HEAP_DESC {
-        SizeInBytes: HEAP,
-        Properties: match kind {
-            Kind::Card => D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() },
-            Kind::Upload => D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_UPLOAD, ..Default::default() },
-            Kind::ReadBack => D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_READBACK, ..Default::default() },
-            Kind::Shared => D3D12_HEAP_PROPERTIES {
-                Type: D3D12_HEAP_TYPE_CUSTOM,
-                CPUPageProperty: D3D12_CPU_PAGE_PROPERTY_WRITE_BACK,
-                MemoryPoolPreference: D3D12_MEMORY_POOL_L0,
-                ..Default::default()
-            },
-        },
-        Alignment: 0,
-        Flags: D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS,
-    };
-    let mut heap: Option<ID3D12Heap> = None;
-    // SAFETY: plain creation.
-    let made = unsafe { device.CreateHeap(&desc, &mut heap) };
-    let Some(heap) = made.ok().and(heap) else {
-        let mut pools = pools();
-        let pool = &mut pools[kind as usize];
-        if !pool.refused {
-            pool.refused = true;
-            tracing::warn!(kind = kind as usize, "no heap for placed buffers: buffers of this kind are committed from now on");
-        }
-        return None;
-    };
-    crate::made::at("heap of placed buffers", HEAP);
-    crate::hostmem::heap_of_pieces(kind.place(), HEAP);
-    crate::host::name(&heap, || "a heap of placed buffers".into());
+    ahead_start();
+    let heap = create_heap_raw(device, kind)?;
     let mut free = BTreeMap::new();
     if HEAP > len {
         free.insert(len, HEAP - len);
@@ -216,6 +223,153 @@ fn take(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
         }
     };
     Some((heap, number, 0))
+}
+
+fn create_heap_raw(device: &ID3D12Device, kind: Kind) -> Option<ID3D12Heap> {
+    let desc = D3D12_HEAP_DESC {
+        SizeInBytes: HEAP,
+        Properties: match kind {
+            Kind::Card => D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() },
+            Kind::Upload => D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_UPLOAD, ..Default::default() },
+            Kind::ReadBack => D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_READBACK, ..Default::default() },
+            Kind::Shared => D3D12_HEAP_PROPERTIES {
+                Type: D3D12_HEAP_TYPE_CUSTOM,
+                CPUPageProperty: D3D12_CPU_PAGE_PROPERTY_WRITE_BACK,
+                MemoryPoolPreference: D3D12_MEMORY_POOL_L0,
+                ..Default::default()
+            },
+        },
+        Alignment: 0,
+        Flags: D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS,
+    };
+    let mut heap: Option<ID3D12Heap> = None;
+    // SAFETY: plain D3D12 heap creation.
+    let made = unsafe { device.CreateHeap(&desc, &mut heap) };
+    let Some(heap) = made.ok().and(heap) else {
+        let mut pools = pools();
+        let pool = &mut pools[kind as usize];
+        if !pool.refused {
+            pool.refused = true;
+            tracing::warn!(kind = kind as usize, "no heap for placed buffers: buffers of this kind are committed from now on");
+        }
+        return None;
+    };
+    crate::made::at("heap of placed buffers", HEAP);
+    crate::hostmem::heap_of_pieces(kind.place(), HEAP);
+    crate::host::name(&heap, || "a heap of placed buffers".into());
+    Some(heap)
+}
+
+/// `LARP_HEAP_AHEAD` (on by default; `0` disables): background worker that pre-creates
+/// 32 MiB upload heaps (up to 4 = 128 MiB system RAM) and at most 1 spare card heap
+/// (32 MiB VRAM, gated on `cardmem::may_grow`) so gameplay never stalls on `CreateHeap`.
+const AHEAD_LOW: u64 = HEAP * 3 / 8; // 12 MiB for 32 MiB slabs
+static AHEAD_WAKE: (Mutex<u8>, Condvar) = (Mutex::new(0), Condvar::new());
+
+fn ahead_enabled() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        !std::env::var("LARP_HEAP_AHEAD")
+            .ok()
+            .is_some_and(|v| matches!(v.trim(), "0" | "off" | "false"))
+    })
+}
+
+fn ahead_start() {
+    if !ahead_enabled() {
+        return;
+    }
+    static START: std::sync::Once = std::sync::Once::new();
+    START.call_once(|| {
+        let _ = std::thread::Builder::new()
+            .name("larp-heap-ahead".into())
+            .spawn(ahead_worker);
+    });
+}
+
+fn ahead_maybe(kind: Kind, free_all: u64, has_empty: bool) {
+    if !ahead_enabled() || !matches!(kind, Kind::Upload | Kind::Card) {
+        return;
+    }
+    if free_all >= AHEAD_LOW && has_empty {
+        return;
+    }
+    ahead_start();
+    let bit = 1u8 << (kind as u8);
+    let mut mask = AHEAD_WAKE.0.lock().unwrap_or_else(|e| e.into_inner());
+    if *mask & bit == 0 {
+        *mask |= bit;
+        AHEAD_WAKE.1.notify_one();
+    }
+}
+
+fn ahead_worker() {
+    // Pre-stock upload heaps (system RAM only, 0 VRAM) to absorb streaming bursts.
+    let mut initial_stock = true;
+    loop {
+        let mask = if initial_stock {
+            initial_stock = false;
+            1u8 << (Kind::Upload as u8)
+        } else {
+            let mut g = AHEAD_WAKE.0.lock().unwrap_or_else(|e| e.into_inner());
+            while *g == 0 {
+                g = AHEAD_WAKE.1.wait(g).unwrap_or_else(|e| e.into_inner());
+            }
+            std::mem::replace(&mut *g, 0)
+        };
+        let Some(host) = crate::host::host() else {
+            continue;
+        };
+        if mask & (1u8 << (Kind::Upload as u8)) != 0 {
+            for _ in 0..4 {
+                let want = {
+                    let pools = pools();
+                    let p = &pools[Kind::Upload as usize];
+                    let empty = p.heaps.iter().flatten().filter(|h| h.empty()).count();
+                    let total = p.heaps.iter().flatten().count();
+                    !p.refused && empty < 2 && total < 16 && crate::host::host_ram_ok()
+                };
+                if !want {
+                    break;
+                }
+                if let Some(heap) = create_heap_raw(&host.device, Kind::Upload) {
+                    let mut free = BTreeMap::new();
+                    free.insert(0, HEAP);
+                    let mut pools = pools();
+                    let p = &mut pools[Kind::Upload as usize];
+                    let made = Heap { heap, free, free_bytes: HEAP };
+                    if let Some(i) = p.heaps.iter().position(Option::is_none) {
+                        p.heaps[i] = Some(made);
+                    } else {
+                        p.heaps.push(Some(made));
+                    }
+                } else {
+                    break;
+                }
+            }
+        }
+        if mask & (1u8 << (Kind::Card as u8)) != 0 {
+            let want = {
+                let pools = pools();
+                let p = &pools[Kind::Card as usize];
+                let empty = p.heaps.iter().flatten().filter(|h| h.empty()).count();
+                let free_all: u64 = p.heaps.iter().flatten().map(|h| h.free_bytes).sum();
+                !p.refused && empty == 0 && free_all < AHEAD_LOW && crate::cardmem::may_grow(HEAP)
+            };
+            if want && let Some(heap) = create_heap_raw(&host.device, Kind::Card) {
+                let mut free = BTreeMap::new();
+                free.insert(0, HEAP);
+                let mut pools = pools();
+                let p = &mut pools[Kind::Card as usize];
+                let made = Heap { heap, free, free_bytes: HEAP };
+                if let Some(i) = p.heaps.iter().position(Option::is_none) {
+                    p.heaps[i] = Some(made);
+                } else {
+                    p.heaps.push(Some(made));
+                }
+            }
+        }
+    }
 }
 
 /// Gives a placed buffer's piece back ([`put_back`]), counted.
@@ -245,8 +399,14 @@ fn put_back(kind: usize, heap: usize, mut at: u64, mut len: u64) {
             len += n;
         }
         h.free.insert(at, len);
-        let other_empty = || pool.heaps.iter().enumerate().any(|(i, h)| i != heap && h.as_ref().is_some_and(Heap::empty));
-        if pool.heaps[heap].as_ref().is_some_and(Heap::empty) && other_empty() {
+        let keep_spares = if kind == Kind::Upload as usize && ahead_enabled() { 2 } else { 1 };
+        let other_empty = pool
+            .heaps
+            .iter()
+            .enumerate()
+            .filter(|(i, h)| *i != heap && h.as_ref().is_some_and(Heap::empty))
+            .count();
+        if pool.heaps[heap].as_ref().is_some_and(Heap::empty) && other_empty >= keep_spares {
             pool.heaps[heap].take()
         } else {
             None

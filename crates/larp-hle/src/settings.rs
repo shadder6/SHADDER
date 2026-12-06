@@ -650,14 +650,33 @@ pub unsafe fn applying(block: *mut u8) {
 /// Ray tracing mode (0 off, 1 reduced, 2 full): set by `ray_tracing` / `LARP_RAY_TRACING`.
 static RT_MODE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
 
-/// Shadder v6.0: applies `ray_tracing` (reduced turns off heavy RT shadows while
-/// keeping RTGI; off disables all `rt_*` switches). Does NOT force `rt_directional_shadows`
-/// up to Medium on 6 GB cards so Low stays selectable.
+/// Keeps the game's built-in TAA enabled alongside DLSS/FSR only when
+/// `LARP_KEEP_GAME_TAA=1` is set; otherwise disables double-TAA blur when an
+/// external upscaler (DLSS/FSR) is active.
+fn keep_game_taa() -> bool {
+    static KEEP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *KEEP.get_or_init(|| {
+        std::env::var("LARP_KEEP_GAME_TAA").ok().is_some_and(|v| {
+            let t = v.trim();
+            t == "1"
+                || t.eq_ignore_ascii_case("true")
+                || t.eq_ignore_ascii_case("on")
+                || t.eq_ignore_ascii_case("yes")
+        })
+    })
+}
+
+/// Shadder v6.4: applies `ray_tracing` (reduced turns off heavy RT shadows while
+/// keeping RTGI; off disables all `rt_*` switches) and disables game TAA when
+/// DLSS/FSR is active (eliminating double-TAA softness unless `LARP_KEEP_GAME_TAA=1`).
 fn floor(key: &str, written: Option<f64>, _title: f64) -> Option<f64> {
     match RT_MODE.load(std::sync::atomic::Ordering::Relaxed) {
         0 if key.starts_with("rt_") => return Some(0.0),
         1 if key.starts_with("rt_") && key.ends_with("_shadows") => return Some(0.0),
         _ => {}
+    }
+    if written.is_none() && key == "taa" && larp_gpu::dlss::external_active() && !keep_game_taa() {
+        return Some(0.0);
     }
     written
 }
@@ -808,7 +827,7 @@ pub unsafe fn asking(manager: usize) {
         };
         o.running = pick;
         if o.def.target.in_block()
-            && let Some(v) = pick.map(|i| o.def.choices[i].value).or(o.title)
+            && let Some(v) = floor(o.def.key, pick.map(|i| o.def.choices[i].value), o.title.unwrap_or(0.0)).or(o.title)
         {
             // SAFETY: our copy, BLOCK_SIZE bytes.
             unsafe { put(block, o.def.target, v) };

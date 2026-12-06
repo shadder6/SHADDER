@@ -330,7 +330,7 @@ mod sampler {
                     band: Band::Plain,
                     spans: vec![
                         span(0, "SHADDER", Tone::Fixed),
-                        span(8, "v6.3", Tone::Dim),
+                        span(8, "v6.4", Tone::Dim),
                         right("F10 / F11".to_owned(), Tone::Dim),
                     ],
                 },
