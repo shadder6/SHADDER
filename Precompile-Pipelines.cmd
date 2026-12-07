@@ -78,7 +78,7 @@ set "LARP_CACHE_DIR=%CACHE%"
 set "LARP_DATA_DIR=%DATA%"
 set "LARP_DLSS_PATH=%ROOT%\engine-v4\dlss"
 set "LARP_FSR_PATH=%ROOT%\engine-v4\fsr"
-set "LARP_DLSS_PRESET=M"
+set "LARP_DLSS_PRESET=K"
 set "LARP_SHARPEN_MODE=cas"
 set "LARP_RT_FAST_TRACE=1"
 

@@ -213,7 +213,7 @@ namespace ShadderLauncher
                 Preset = "6gb_balanced";
                 ConsoleProfile = "series-s";
                 DlssMode = "balanced";
-                V4DlssPreset = "M";
+                V4DlssPreset = "K";
                 V4RayTracing = "reduced";
                 V4StreamBudgetMb = "2400";
                 V4RtPositionsMb = "256";
@@ -224,7 +224,7 @@ namespace ShadderLauncher
                 Preset = "6gb_balanced";
                 ConsoleProfile = "series-s";
                 DlssMode = "balanced";
-                V4DlssPreset = "M";
+                V4DlssPreset = "K";
                 V4RayTracing = "reduced";
                 V4StreamBudgetMb = "2800";
                 V4RtPositionsMb = "256";
@@ -235,7 +235,7 @@ namespace ShadderLauncher
                 Preset = "quality";
                 ConsoleProfile = "series-x";
                 DlssMode = "quality";
-                V4DlssPreset = "M";
+                V4DlssPreset = "K";
                 V4RayTracing = "full";
                 V4StreamBudgetMb = "default";
                 V4RtPositionsMb = "512";
@@ -283,7 +283,7 @@ namespace ShadderLauncher
         public string V4StreamBudgetMb = "2400";
         public string V4SubrenderWorkers = "8";
         public string V4RtPositionsMb = "256";
-        public string V4DlssPreset = "M";
+        public string V4DlssPreset = "K";
         public string V4Resolution = "1920x1080";
         public string V4TextureDetail = "full";
         public string V4CpuBoost = "balanced_console";
@@ -1568,7 +1568,7 @@ namespace ShadderLauncher
             _cfg.Preset = preset;
             if (preset == "6gb_balanced")
             {
-                _cfg.ConsoleProfile = "series-s"; _cfg.RenderRes = "540"; _cfg.DlssMode = "balanced"; _cfg.DlssPreset = "m"; _cfg.V4DlssPreset = "M";
+                _cfg.ConsoleProfile = "series-s"; _cfg.RenderRes = "540"; _cfg.DlssMode = "balanced"; _cfg.DlssPreset = "k"; _cfg.V4DlssPreset = "K";
                 _cfg.V4RayTracing = "reduced"; _cfg.V4StreamBudgetMb = "2400"; _cfg.V4RtPositionsMb = "256"; _cfg.V4CpuBoost = "balanced_console"; _cfg.Sharpen = "0.3";
                 _cfg.MipBias = "auto-soft"; _cfg.FrameGenType = "fsr"; _cfg.FrameGenX = "2"; _cfg.FpsCap = "60";
                 _cfg.TextureQuality = "half"; _cfg.PoolSmall = "auto"; _cfg.OwnCardTexMb = "1280"; _cfg.TexPark = "1"; _cfg.TexParkPercent = "72";
@@ -1576,7 +1576,7 @@ namespace ShadderLauncher
             }
             else if (preset == "6gb_ultra")
             {
-                _cfg.ConsoleProfile = "series-s"; _cfg.RenderRes = "540"; _cfg.DlssMode = "performance"; _cfg.DlssPreset = "m"; _cfg.V4DlssPreset = "M";
+                _cfg.ConsoleProfile = "series-s"; _cfg.RenderRes = "540"; _cfg.DlssMode = "performance"; _cfg.DlssPreset = "k"; _cfg.V4DlssPreset = "K";
                 _cfg.V4RayTracing = "off"; _cfg.V4StreamBudgetMb = "2000"; _cfg.V4RtPositionsMb = "192"; _cfg.V4CpuBoost = "max_fps"; _cfg.Sharpen = "0.3";
                 _cfg.MipBias = "auto-soft"; _cfg.FrameGenType = "fsr"; _cfg.FrameGenX = "2"; _cfg.FpsCap = "60";
                 _cfg.TextureQuality = "low"; _cfg.PoolSmall = "auto"; _cfg.OwnCardTexMb = "1024"; _cfg.TexPark = "1"; _cfg.TexParkPercent = "62";
@@ -1584,7 +1584,7 @@ namespace ShadderLauncher
             }
             else if (preset == "quality")
             {
-                _cfg.ConsoleProfile = "series-x"; _cfg.RenderRes = "720"; _cfg.DlssMode = "quality"; _cfg.DlssPreset = "m"; _cfg.V4DlssPreset = "M";
+                _cfg.ConsoleProfile = "series-x"; _cfg.RenderRes = "720"; _cfg.DlssMode = "quality"; _cfg.DlssPreset = "k"; _cfg.V4DlssPreset = "K";
                 _cfg.V4RayTracing = "full"; _cfg.V4StreamBudgetMb = "default"; _cfg.V4RtPositionsMb = "512"; _cfg.V4CpuBoost = "off_stock"; _cfg.Sharpen = "0.3";
                 _cfg.MipBias = "auto-soft"; _cfg.FrameGenType = "fsr"; _cfg.FrameGenX = "2"; _cfg.FpsCap = "60";
                 _cfg.TextureQuality = "half"; _cfg.PoolSmall = "auto"; _cfg.OwnCardTexMb = "1536"; _cfg.TexPark = "1"; _cfg.TexParkPercent = "80";
@@ -2098,14 +2098,17 @@ namespace ShadderLauncher
                     psi.EnvironmentVariables["LARP_D3D12_ADAPTER"] = "NVIDIA";
                 psi.EnvironmentVariables["LARP_DLSS_PATH"] = System.IO.Path.Combine(v4Dir, "dlss");
                 psi.EnvironmentVariables["LARP_FSR_PATH"] = System.IO.Path.Combine(v4Dir, "fsr");
-                psi.EnvironmentVariables["LARP_DLSS_PRESET"] = string.IsNullOrWhiteSpace(_cfg.V4DlssPreset) ? "M" : _cfg.V4DlssPreset;
+                psi.EnvironmentVariables["LARP_DLSS_PRESET"] = string.IsNullOrWhiteSpace(_cfg.V4DlssPreset) ? "K" : _cfg.V4DlssPreset;
                 psi.EnvironmentVariables["LARP_SHARPEN_MODE"] = "cas";
+                psi.EnvironmentVariables["LARP_RAY_TRACING"] = string.IsNullOrWhiteSpace(_cfg.V4RayTracing) ? (lowVramGpu ? "reduced" : "full") : _cfg.V4RayTracing;
                 psi.EnvironmentVariables["LARP_EVEN_PACING"] = "1";
                 psi.EnvironmentVariables["LARP_MEMORY_SAVER"] = "1";
                 psi.EnvironmentVariables["LARP_SUBRENDER_WORKERS"] = _cfg.V4SubrenderWorkers;
                 psi.EnvironmentVariables["LARP_RT_POSITIONS_MB"] = _cfg.V4RtPositionsMb;
                 psi.EnvironmentVariables["LARP_RT_FAST_TRACE"] = "1";
-                psi.EnvironmentVariables["LARP_FULLSCREEN"] = string.Equals(_cfg.V4DisplayMode, "windowed", StringComparison.OrdinalIgnoreCase) ? "0" : "1";
+                bool wantFs = !string.Equals(_cfg.V4DisplayMode, "windowed", StringComparison.OrdinalIgnoreCase);
+                psi.EnvironmentVariables["LARP_FULLSCREEN"] = wantFs ? "1" : "0";
+                psi.EnvironmentVariables["LARP_DISPLAY_MODE"] = wantFs ? "borderless" : "windowed";
                 psi.EnvironmentVariables["LARP_WARM"] = "used";
                 if (lowVramGpu)
                     psi.EnvironmentVariables["LARP_COPY_SLABS_CARD_MB"] = "256";

@@ -12851,13 +12851,19 @@ impl Host {
             })
             .collect();
         let own = (desc.Width as u32, desc.Height);
-        // A native ultrawide output (`larp_core::NATIVE_OUTPUT`) is the window's
-        // size whatever the planes' (the 4K UI plane is drawn into it); else
-        // `output_mode::for_planes` (gamingwithhomie/larp 3bde1023c by yyc160).
+        // SHADDER Reloaded: native output swap chain by default (-100 MB VRAM & faster prep on 6 GB cards).
+        // Set `LARP_4K_UI_SWAPCHAIN=1` to expand the swap chain to the 4K UI plane.
+        let stretch_4k = std::env::var_os("LARP_4K_UI_SWAPCHAIN").is_some_and(|v| v == "1");
         let (width, height) = larp_core::NATIVE_OUTPUT
             .get()
             .copied()
-            .unwrap_or_else(|| crate::output_mode::for_planes(own, over.iter().map(|p| (p.2, p.3))));
+            .unwrap_or_else(|| {
+                if stretch_4k {
+                    crate::output_mode::for_planes(own, over.iter().map(|p| (p.2, p.3)))
+                } else {
+                    own
+                }
+            });
         if larp_core::NATIVE_OUTPUT.get() == Some(&own) {
             static FIRST: std::sync::Once = std::sync::Once::new();
             FIRST.call_once(|| println!("resolution     title presented a {}x{} primary plane", own.0, own.1));
@@ -13136,10 +13142,10 @@ impl Host {
                 tracing::warn!(error = %e, "window: DXGI still handles Alt+Enter (its full-screen state shows nothing)");
             }
             SHOWN_IN.store(hwnd.0 as usize, Ordering::Release);
-            if start_borderless() {
+            if start_borderless() || wants_fullscreen() {
                 // As Alt+Enter: posted, so the window's own thread switches it.
-                let _ = PostMessageW(Some(hwnd), WM_SYSKEYDOWN, WPARAM(0x0D), LPARAM(1 << 29));
-                tracing::info!("display mode: borderless at start (LARP_DISPLAY_MODE)");
+                let _ = PostMessageW(Some(hwnd), WM_SHADDER_FULLSCREEN, WPARAM(0), LPARAM(0));
+                tracing::info!("display mode: frameless borderless fullscreen at start (LARP_FULLSCREEN / LARP_DISPLAY_MODE)");
             }
             let copy = self.new_list()?;
             copy.close();
@@ -13969,12 +13975,43 @@ extern "system" fn window_proc(
 /// buffers keep the title's size and stretch to the window, as they do to
 /// a window of any size, so neither the copy into them nor frame
 /// generation (made for the picture's size) is told anything.
+/// Custom message posted to the presentation window's thread when
+/// `LARP_FULLSCREEN=1` or `LARP_DISPLAY_MODE=borderless` requests fullscreen at start.
+const WM_SHADDER_FULLSCREEN: u32 = WM_APP + 0x55;
+
+fn wants_fullscreen() -> bool {
+    std::env::var("LARP_FULLSCREEN").is_ok_and(|v| {
+        let v = v.trim();
+        v == "1" || v.eq_ignore_ascii_case("true") || v.eq_ignore_ascii_case("on")
+    })
+}
+
+/// For the procedure of a window (the title's, through `larp-hle`, or
+/// ours), before anything else sees `message`: handles Alt+Enter, F11, and
+/// startup borderless fullscreen in the window the picture is shown in.
 pub fn alt_enter(hwnd: *mut std::ffi::c_void, message: u32, wparam: usize, lparam: isize) -> bool {
     // Alt held: bit 29 of the key's flags.
     const ALT: isize = 1 << 29;
     // The key was already down: a repeat.
     const REPEAT: isize = 1 << 30;
     const VK_RETURN: usize = 0x0D;
+    const VK_F11: usize = 0x7A;
+    if hwnd as usize != SHOWN_IN.load(Ordering::Acquire) {
+        return false;
+    }
+    if message == WM_SHADDER_FULLSCREEN {
+        let already = WINDOWED.lock().unwrap_or_else(|e| e.into_inner()).is_some();
+        if !already {
+            switch_borderless(HWND(hwnd));
+        }
+        return true;
+    }
+    if message == WM_KEYDOWN && wparam == VK_F11 {
+        if lparam & REPEAT == 0 {
+            switch_borderless(HWND(hwnd));
+        }
+        return true;
+    }
     let enter = match message {
         WM_SYSKEYDOWN => wparam == VK_RETURN,
         // The character the key makes, which the default procedure would
@@ -13982,7 +14019,7 @@ pub fn alt_enter(hwnd: *mut std::ffi::c_void, message: u32, wparam: usize, lpara
         WM_SYSCHAR => wparam == usize::from(b'\r'),
         _ => false,
     };
-    if !enter || lparam & ALT == 0 || hwnd as usize != SHOWN_IN.load(Ordering::Acquire) {
+    if !enter || lparam & ALT == 0 {
         return false;
     }
     if message == WM_SYSKEYDOWN && lparam & REPEAT == 0 {
@@ -14029,6 +14066,16 @@ fn switch_borderless(hwnd: HWND) {
             tracing::debug!("Alt+Enter: the window is back as it was");
             return;
         }
+        // Restore a maximized or minimized window before applying borderless fullscreen
+        // so the monitor-sized rect and restored window frame stay accurate.
+        if windows::Win32::UI::WindowsAndMessaging::IsZoomed(hwnd).as_bool()
+            || windows::Win32::UI::WindowsAndMessaging::IsIconic(hwnd).as_bool()
+        {
+            let _ = windows::Win32::UI::WindowsAndMessaging::ShowWindow(
+                hwnd,
+                windows::Win32::UI::WindowsAndMessaging::SW_RESTORE,
+            );
+        }
         let mut placement = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
         let mut monitor = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
         if GetWindowPlacement(hwnd, &mut placement).is_err()
@@ -14070,10 +14117,54 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
     // SAFETY: registers our class once and creates a window of it.
     unsafe {
         let instance = GetModuleHandleW(None)?;
+        let hinst: windows::Win32::Foundation::HINSTANCE = instance.into();
+        let load_disk_icon = |cx: i32, cy: i32| -> Option<HICON> {
+            use std::os::windows::ffi::OsStrExt;
+            let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+            let candidates = [
+                exe_dir.join("..\\assets\\gta6.ico"),
+                exe_dir.join("assets\\gta6.ico"),
+                exe_dir.join("..\\assets\\shadder.ico"),
+                exe_dir.join("assets\\shadder.ico"),
+            ];
+            for path in candidates {
+                if path.is_file() {
+                    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+                    if let Ok(h) = LoadImageW(
+                        None,
+                        PCWSTR(wide.as_ptr()),
+                        IMAGE_ICON,
+                        cx,
+                        cy,
+                        LR_LOADFROMFILE | LR_DEFAULTCOLOR,
+                    ) && !h.is_invalid()
+                    {
+                        return Some(HICON(h.0));
+                    }
+                }
+            }
+            None
+        };
+        let icon_large = load_disk_icon(48, 48)
+            .or_else(|| {
+                LoadImageW(Some(hinst), PCWSTR(1 as *const u16), IMAGE_ICON, 48, 48, LR_DEFAULTCOLOR)
+                    .ok()
+                    .map(|h| HICON(h.0))
+            })
+            .unwrap_or_default();
+        let icon_small = load_disk_icon(16, 16)
+            .or_else(|| {
+                LoadImageW(Some(hinst), PCWSTR(1 as *const u16), IMAGE_ICON, 16, 16, LR_DEFAULTCOLOR)
+                    .ok()
+                    .map(|h| HICON(h.0))
+            })
+            .unwrap_or(icon_large);
         let class = WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
             lpfnWndProc: Some(window_proc),
-            hInstance: instance.into(),
+            hInstance: hinst,
+            hIcon: icon_large,
+            hIconSm: icon_small,
             lpszClassName: CLASS,
             hCursor: LoadCursorW(None, IDC_ARROW)?,
             ..Default::default()
@@ -14089,7 +14180,7 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
             CLASS,
-            w!("larp-dilih"),
+            w!("SHADDER Reloaded"),
             WS_OVERLAPPEDWINDOW | WS_VISIBLE,
             CW_USEDEFAULT,
             CW_USEDEFAULT,

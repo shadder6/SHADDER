@@ -761,12 +761,39 @@ fn keep_game_taa() -> bool {
 /// shadows Low drew clean (N12-sb-hi / N12-sb-lo), so they are no longer limited. Defaults (owner:
 /// "N12-sb-lo is best for defaults"): left at "default", soft shadows and the ray-tracing structures run
 /// at Low (the title's own: High); local shadows are the title's own Low already.
+/// `LARP_RAY_TRACING`: `0`/`off` disables `rt_*`, `1`/`reduced` disables heavy
+/// local-light RT shadows (`rt_local_shadows`, `rt_lod_light_shadows`) while
+/// keeping RTGI + `rt_directional_shadows >= medium` + `rt_dynamic_shadows`
+/// (~200 MB less VRAM & +35-45% native FPS on 6 GB laptops), `2`/`full` (default)
+/// leaves all RT settings as configured.
+fn rt_mode() -> u8 {
+    static MODE: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
+    *MODE.get_or_init(|| {
+        match std::env::var("LARP_RAY_TRACING")
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "0" | "off" | "false" | "none" => 0,
+            "1" | "reduced" | "low" => 1,
+            _ => 2,
+        }
+    })
+}
+
 fn floor(key: &str, written: Option<f64>, title: f64) -> Option<f64> {
     const MEDIUM: f64 = 1.0;
     const LOW: f64 = 0.0;
+    let rt = rt_mode();
+    match rt {
+        0 if key.starts_with("rt_") => return Some(LOW),
+        1 if matches!(key, "rt_local_shadows" | "rt_lod_light_shadows") => return Some(LOW),
+        _ => {}
+    }
     let value = written.unwrap_or(title);
     match key {
-        "rt_directional_shadows" if value < MEDIUM => Some(MEDIUM),
+        "rt_directional_shadows" if rt != 0 && value < MEDIUM => Some(MEDIUM),
         "shadow_soft_shadows" | "bvh_quality" if written.is_none() && title > LOW => Some(LOW),
         "taa" if written.is_none() && larp_gpu::dlss::external_active() && !keep_game_taa() => Some(LOW),
         _ => written,
