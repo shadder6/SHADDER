@@ -13795,13 +13795,50 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
     unsafe {
         let instance = GetModuleHandleW(None)?;
         let hinst: windows::Win32::Foundation::HINSTANCE = instance.into();
-        let icon_large = LoadImageW(Some(hinst), PCWSTR(1 as *const u16), IMAGE_ICON, 48, 48, LR_DEFAULTCOLOR)
-            .ok()
-            .map(|h| HICON(h.0))
+        // Shadder v6.8: load custom window/taskbar icon from ..\assets\gta6.ico
+        // (or ..\assets\shadder.ico) next to the engine folder, falling back to
+        // embedded resource ID 1 so the title bar & taskbar always show the logo.
+        let load_disk_icon = |cx: i32, cy: i32| -> Option<HICON> {
+            use std::os::windows::ffi::OsStrExt;
+            let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+            let candidates = [
+                exe_dir.join("..\\assets\\gta6.ico"),
+                exe_dir.join("assets\\gta6.ico"),
+                exe_dir.join("..\\assets\\shadder.ico"),
+                exe_dir.join("assets\\shadder.ico"),
+            ];
+            for path in candidates {
+                if path.is_file() {
+                    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+                    if let Ok(h) = LoadImageW(
+                        None,
+                        PCWSTR(wide.as_ptr()),
+                        IMAGE_ICON,
+                        cx,
+                        cy,
+                        LR_LOADFROMFILE | LR_DEFAULTCOLOR,
+                    ) {
+                        if !h.is_invalid() {
+                            return Some(HICON(h.0));
+                        }
+                    }
+                }
+            }
+            None
+        };
+        let icon_large = load_disk_icon(48, 48)
+            .or_else(|| {
+                LoadImageW(Some(hinst), PCWSTR(1 as *const u16), IMAGE_ICON, 48, 48, LR_DEFAULTCOLOR)
+                    .ok()
+                    .map(|h| HICON(h.0))
+            })
             .unwrap_or_default();
-        let icon_small = LoadImageW(Some(hinst), PCWSTR(1 as *const u16), IMAGE_ICON, 16, 16, LR_DEFAULTCOLOR)
-            .ok()
-            .map(|h| HICON(h.0))
+        let icon_small = load_disk_icon(16, 16)
+            .or_else(|| {
+                LoadImageW(Some(hinst), PCWSTR(1 as *const u16), IMAGE_ICON, 16, 16, LR_DEFAULTCOLOR)
+                    .ok()
+                    .map(|h| HICON(h.0))
+            })
             .unwrap_or(icon_large);
         let class = WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
@@ -13824,7 +13861,7 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
             CLASS,
-            w!("SHADDER v6.7"),
+            w!("SHADDER v7.0"),
             WS_OVERLAPPEDWINDOW | WS_VISIBLE,
             CW_USEDEFAULT,
             CW_USEDEFAULT,

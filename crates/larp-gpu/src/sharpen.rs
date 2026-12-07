@@ -292,7 +292,20 @@ RWTexture2D<float4> output : register(u0);
 float3 cas_read(int2 p) { return input.Load(int3(clamp(p, int2(0, 0), int2(last)), 0)).rgb; }
 #if CAS_HDR
 // The tone mapped proxy x / (1 + x), undone by y / (1 - y).
-AF3 CasLoad(ASU2 p) { AF3 c = max(cas_read(p), 0.0); return c / (1.0 + c); }
+// Shadder v6.8: scrub NaN/Inf and DLSS negative-lobe chroma ringing before CAS.
+AF3 CasLoad(ASU2 p) {
+    AF3 raw = cas_read(p);
+    if (any(isnan(raw)) || any(isinf(raw))) return AF3(0.0, 0.0, 0.0);
+    AF1 minC = min(raw.r, min(raw.g, raw.b));
+    AF3 c = max(raw, 0.0);
+    if (minC < 0.0) {
+        AF1 maxC = max(c.r, max(c.g, c.b));
+        AF1 luma = dot(c, AF3(0.2126, 0.7152, 0.0722));
+        AF1 negW = saturate((-minC) / (maxC + 1e-4));
+        c = lerp(c, AF3(luma, luma, luma), negW);
+    }
+    return c / (1.0 + c);
+}
 AF3 cas_out(AF3 c) { return c / max(1.0 - c, 1.0 / 1024.0); }
 #else
 AF3 CasLoad(ASU2 p) { return cas_read(p); }

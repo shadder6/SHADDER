@@ -236,7 +236,7 @@ pub(crate) fn may_grow(bytes: u64) -> bool {
     f.used + grown + bytes <= f.target()
 }
 
-/// Whether the card should use low-VRAM limits (`budget < SHARE_UNDER`, or
+/// Whether the card should use low-VRAM limits (`budget < LOW_VRAM_UNDER`, or
 /// overridden with `LARP_LOW_VRAM=1`/`0`). Latched once budget figures exist.
 pub(crate) fn low_vram() -> bool {
     static ASKED: std::sync::LazyLock<Option<bool>> =
@@ -248,7 +248,7 @@ pub(crate) fn low_vram() -> bool {
     static BY_BUDGET: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     ASKED.unwrap_or_else(|| match BY_BUDGET.get() {
         Some(&low) => low,
-        None => figures().is_some_and(|f| *BY_BUDGET.get_or_init(|| f.budget < SHARE_UNDER)),
+        None => figures().is_some_and(|f| *BY_BUDGET.get_or_init(|| f.budget < LOW_VRAM_UNDER)),
     })
 }
 
@@ -300,7 +300,10 @@ pub(crate) fn share_pool() -> bool {
 /// ([`share_pool`]): as a Series S, with a host copy each, the layer held
 /// 9.4 to 9.7 GB on the card. (The system's budget is under the card's
 /// size: a card of 10 GB has about 9.)
-const SHARE_UNDER: u64 = 10 << 30;
+/// Budget under which 6 GB / 8 GB low-VRAM limits apply.
+const LOW_VRAM_UNDER: u64 = 10 << 30;
+/// Budget under which alias-pool VRAM sharing applies (includes 12 GB cards, from DelusionFix 1.5.2).
+const SHARE_UNDER: u64 = 12 << 30;
 
 /// The bytes [`may_place`] allowed since the last look at the system.
 static PLACED_SINCE: AtomicU64 = AtomicU64::new(0);

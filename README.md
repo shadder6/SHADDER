@@ -1,14 +1,14 @@
-# SHADDER v6.7
+# SHADDER v7.0
 
-**SHADDER v6.7** is a performance-focused Windows Direct3D 12 runtime fork & WPF launcher built for smooth, low-stutter playback on mid-range and 6 GB–8 GB VRAM GPUs (including laptops like RTX 3060 Laptop / 16 GB RAM).
+**SHADDER v7.0** is a performance-focused Windows Direct3D 12 runtime fork & WPF launcher built for smooth, low-stutter playback on mid-range and 6 GB–8 GB VRAM GPUs (including laptops like RTX 3060 Laptop / 16 GB RAM).
 
-> **Download Ready-to-Play Build:** Grab **`SHADDER-v6.7-Windows.zip`** from [**GitHub Releases**](https://github.com/shadder6/SHADDER/releases).
+> **Download Ready-to-Play Build:** Grab **`SHADDER-v7.0-Windows.zip`** from [**GitHub Releases**](https://github.com/shadder6/SHADDER/releases).
 
 ---
 
 ## Quick Start (For Players)
 
-1. Download **`SHADDER-v6.7-Windows.zip`** from [**Releases**](https://github.com/shadder6/SHADDER/releases) and extract it to a short folder path (for example `D:\Shadder`).
+1. Download **`SHADDER-v7.0-Windows.zip`** from [**Releases**](https://github.com/shadder6/SHADDER/releases) and extract it to a short folder path (for example `D:\Shadder`).
 2. *(Optional — Recommended)* Double-click **`Install-Upscalers.cmd`** once to fetch official, SHA-256-verified NVIDIA DLSS & AMD FSR 3.1.6 DLLs directly from NVIDIA and AMD.
 3. Launch **`Shadder.exe`**, select your own legally dumped base game folder (`game_scarlett_master.exe`), and click **Launch**.
 4. *(Optional)* Run **`Precompile-Pipelines.cmd`** once after your first boot to pre-compile all ~89,000 pipelines offline for near-zero in-game shader stutters.
@@ -18,7 +18,13 @@
 
 ---
 
-## Key v6.7 Highlights (Zero Shader Recompile)
+## Key v7.0 Highlights (Zero Shader Recompile)
+
+- **Spin-Paced Frame Generation (`dlssfg.rs` + `frame.rs`):** Microsecond `SPIN_LEAD` (250 us) FG pacing, `clamp_step(8..67 ms)`, 3:1 interval smoothing, 140 ms hitch threshold (no more 2x dropouts at 16–20 base FPS), and hybrid `precise_sleep` frame clock. Defaults to HUD-less **MVFG** (eliminates FSR 3.1.6's boxy camera-pan borders and rear-bumper trapezoid while saving 72 MB VRAM), with **FSR 3.1.6** and **DLSS-G (PR #554)** switchable live in F10.
+- **NIS Negative-Lobe ChromaScrub (`NIS_Scaler.h` + `sharpen.rs`):** Eliminates neon green/red outlines on dusk/night water shorelines, docks, and power lines while keeping valid colors untouched, paired with luminance-only NVIDIA Image Scaling (`LARP_SHARPEN_MODE=nis`).
+- **O(1) Driving Stutter Killers (`slotfree.rs`, `watch.rs`, `barriers.rs`, `resource.rs`):** Cursor-indexed slot freeing, zero-alloc VEH/write-watch fast paths, global D3D12 barrier deduplication (`dedup_globals`), and bounded per-thread placed-texture cache (`LARP_TEXTURE_AT_CACHE`).
+- **6 GB / 8 GB / 12 GB VRAM & RAM Stability (`drivercache.rs`, `mips.rs`, `descriptor/stage.rs`, `cardmem.rs`):** Fixed the 1-minute driver-cache re-trim hang (`DEFAULT_LOW_MB = 0`), dynamic kept-mip ceiling (`target / 24`, ~196 MiB on 6 GB cards), exited-thread staging-slot leak fix (`Weak<Mutex<Mine>>` + `Drop`), and 12 GB alias-pool VRAM sharing (`SHARE_UNDER = 12 GiB`).
+- **Native 1080p Swap Chain + Whole-Program Fat LTO + AVX2 BCPack + Zero-Stutter F9 HUD + Custom Window/Taskbar Icon + Offline `Precompile-Pipelines.cmd`**.
 
 - **Critical 1-Minute Hang Fix (`drivercache.rs`):** Disabled aggressive periodic 60s driver-cache re-trimming by default (`DEFAULT_LOW_MB = 0`, opt-in via `LARP_DRIVER_CACHE_PRESSURE_MB`) to eliminate multi-second page-in stutters on 16 GB laptops.
 - **O(1) Driving Stutter Killers (`slotfree.rs` + `watch.rs`):** Replaced O(N^2) per-frame view-slot rescanning and 150k/frame write-watch heap allocations with cursor-indexed queues and zero-alloc VEH/dirty-span fast paths.
@@ -61,7 +67,7 @@ Output binary: `Shadder.exe`.
 
 ## Credits & Upstream Projects
 
-SHADDER v6.7 builds upon the open-source LARP ecosystem and community optimizations from:
+SHADDER v7.0 builds upon the open-source LARP ecosystem and community optimizations from:
 - **Upstream LARP / CNF** (GPL-3.0)
 - **DropItLikeItsHot** (`RicerBoy/DropItLikeItsHot` v1.2)
 - **POLSKAGUROM** (`polackangry/POLSKAGUROM` v1.0.0)

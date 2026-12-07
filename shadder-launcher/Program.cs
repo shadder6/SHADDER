@@ -1075,7 +1075,7 @@ namespace ShadderLauncher
             var rtStack = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             rtStack.Children.Add(new Border { Width = 3, Height = 28, CornerRadius = new CornerRadius(2), Background = B("#FF4DA6"), Margin = new Thickness(0, 0, 12, 0) });
             var rtText = new StackPanel();
-            rtText.Children.Add(new TextBlock { Text = "Runtime v6.7", Foreground = Brushes.White, FontWeight = FontWeights.SemiBold, FontSize = 13 });
+            rtText.Children.Add(new TextBlock { Text = "Runtime v7.0", Foreground = Brushes.White, FontWeight = FontWeights.SemiBold, FontSize = 13 });
             var readyRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
             readyRow.Children.Add(new Ellipse { Width = 7, Height = 7, Fill = B("#34D399"), Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
             _homeStatusDotLabel = new TextBlock { Text = "Ready to Play", Foreground = B("#A8A1C4"), FontSize = 11.5 };
@@ -1288,7 +1288,7 @@ namespace ShadderLauncher
             _cbV4StreamBudget = MakeCombo(new[] { "default", "2050", "2100", "2200", "2400", "2800", "3200" });
             _cbV4Workers = MakeCombo(new[] { "8", "7", "6", "5", "4" });
             _cbV4RtPos = MakeCombo(new[] { "192", "256", "384", "512" });
-            AddSettingRow(sp, "Active Engine Core", "v4_cnf = Shadder v6.7 Unified Core (MVFG + PR#554 DLSS-G Fix, O(1) SlotFree/Watch, TLS Texture Cache, 1-Min Hang Fix, Fat LTO)", _cbEngineCore);
+            AddSettingRow(sp, "Active Engine Core", "v4_cnf = Shadder v7.0 Unified Core (Spin-Paced MVFG/FSR/PR#554, NIS ChromaScrub, Precise Sleep, Barrier Dedup, GTA VI Icon, Fat LTO)", _cbEngineCore);
             AddSettingRow(sp, "Display Mode (F11 / Alt+Enter)", "fullscreen = Frameless Borderless Fullscreen (no title bar, Direct Flip) | windowed = Resizable window (press F11 or Alt+Enter anytime)", _cbV4DisplayMode);
             AddSettingRow(sp, "v6 Ray Tracing Mode", "full = console RTGI + RT shadows (10+ GB GPUs) | reduced = keeps RTGI, disables heavy RT shadows (+FPS & -VRAM on 6-8 GB GPUs) | off = max FPS", _cbV4RayTracing);
             AddSettingRow(sp, "v6 Output Resolution", "1920x1080 = console look | 1664x936 = ~25% lighter GPU/FG load (applied at boot via LARP_RESOLUTION)", _cbV4Res);
@@ -2031,7 +2031,7 @@ namespace ShadderLauncher
             try
             {
                 // Timestamped non-overwriting log file (prunes beyond newest 20 runs)
-                string logPath = System.IO.Path.Combine(_cfg.LogDir, "shadder-v6.7-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".log");
+                string logPath = System.IO.Path.Combine(_cfg.LogDir, "shadder-v7.0-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".log");
                 try
                 {
                     var oldLogs = new DirectoryInfo(_cfg.LogDir).GetFiles("shadder-v6*.log")
@@ -2057,7 +2057,7 @@ namespace ShadderLauncher
                 psi.EnvironmentVariables["LARP_DLSS_PATH"] = System.IO.Path.Combine(v4Dir, "dlss");
                 psi.EnvironmentVariables["LARP_FSR_PATH"] = System.IO.Path.Combine(v4Dir, "fsr");
                 psi.EnvironmentVariables["LARP_DLSS_PRESET"] = string.IsNullOrWhiteSpace(_cfg.V4DlssPreset) ? "K" : _cfg.V4DlssPreset;
-                psi.EnvironmentVariables["LARP_SHARPEN_MODE"] = "cas";
+                psi.EnvironmentVariables["LARP_SHARPEN_MODE"] = "nis";
                 psi.EnvironmentVariables["LARP_ALIAS_SHARE"] = "1";
                 psi.EnvironmentVariables["LARP_SUBRENDER_WORKERS"] = _cfg.V4SubrenderWorkers;
                 psi.EnvironmentVariables["LARP_RT_POSITIONS_MB"] = _cfg.V4RtPositionsMb;
@@ -2069,8 +2069,6 @@ namespace ShadderLauncher
                 psi.EnvironmentVariables["LARP_WARM"] = "used";
                 psi.EnvironmentVariables["LARP_COMPILE_ASYNC"] = "1";
                 psi.EnvironmentVariables["LARP_PIPELINE_DROP_GRACE_MS"] = "2500";
-                psi.EnvironmentVariables["LARP_DRIVER_CACHE_TRIM"] = "1";
-                psi.EnvironmentVariables["LARP_FG_PACE_MADE"] = "1";
                 psi.EnvironmentVariables["LARP_FILLED_LEVELS"] = "1";
                 string bindingsFile = System.IO.Path.Combine(v4Dir, "bindings.ini");
                 if (File.Exists(bindingsFile)) psi.EnvironmentVariables["LARP_MNK_BINDINGS"] = bindingsFile;
@@ -2092,14 +2090,14 @@ namespace ShadderLauncher
                         try { proc.PriorityClass = ProcessPriorityClass.High; } catch { }
                     }
                     var logLock = new object();
-                    File.WriteAllText(logPath, "# Shadder v6.7 Unified Core (MVFG + PR#554 DLSS-G Fix + O(1) SlotFree/Watch + TLS Texture Cache + 1-Min Hang Fix + Fat LTO) - " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " | " + HardwareInfo.Current.GpuShortName + " (" + HardwareInfo.Current.VramLabel + ") | " + HardwareInfo.Current.CpuShortName + "\r\n", Encoding.UTF8);
+                    File.WriteAllText(logPath, "# Shadder v7.0 Unified Core (Spin-Paced MVFG/FSR/PR#554 + NIS ChromaScrub + Precise Sleep + Barrier Dedup + GTA VI Icon + Fat LTO) - " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " | " + HardwareInfo.Current.GpuShortName + " (" + HardwareInfo.Current.VramLabel + ") | " + HardwareInfo.Current.CpuShortName + "\r\n", Encoding.UTF8);
                     proc.OutputDataReceived += (s, ev) => { if (ev.Data != null) { lock (logLock) { try { File.AppendAllText(logPath, ev.Data + "\r\n"); } catch { } } } };
                     proc.ErrorDataReceived += (s, ev) => { if (ev.Data != null) { lock (logLock) { try { File.AppendAllText(logPath, "[ERR] " + ev.Data + "\r\n"); } catch { } } } };
                     proc.BeginOutputReadLine();
                     proc.BeginErrorReadLine();
                 }
-                if (_homeStatusDotLabel != null) _homeStatusDotLabel.Text = "Running v6.7 (PID " + (proc != null ? proc.Id.ToString() : "?") + ")";
-                Toast("Shadder v6.7 launched \u2014 F11/Alt+Enter Fullscreen \u2022 F9 HUD \u2022 F10 Settings");
+                if (_homeStatusDotLabel != null) _homeStatusDotLabel.Text = "Running v7.0 (PID " + (proc != null ? proc.Id.ToString() : "?") + ")";
+                Toast("Shadder v7.0 launched \u2014 F11/Alt+Enter Fullscreen \u2022 F9 HUD \u2022 F10 Settings");
             }
             catch (Exception ex)
             {

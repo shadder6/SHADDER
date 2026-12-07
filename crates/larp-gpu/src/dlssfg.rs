@@ -213,7 +213,8 @@ fn chosen() -> Generator {
         1 if crate::vendor::vendor() == crate::vendor::NVIDIA => Generator::Dlss,
         2 => Generator::Fsr,
         3 => Generator::Mvfg,
-        // Default: DLSS where available, else MVFG (zero FSR rear-bumper tear), else FSR.
+        // Default: DLSS where available, else MVFG (zero FSR boxy border / rear-bumper
+        // trapezoid, 72 MB less VRAM, now spin-paced with 140 ms hitch threshold), else FSR.
         _ if !can(Generator::Dlss) && can(Generator::Mvfg) => Generator::Mvfg,
         _ if !can(Generator::Dlss) && can(Generator::Fsr) => Generator::Fsr,
         _ => Generator::Dlss,
@@ -1322,12 +1323,13 @@ pub(crate) fn present(
     let mut hitch_spike = false;
     if let Some(last) = p.last.replace(now) {
         p.step = now.duration_since(last);
-        // Shadder v6.5: skip interpolating across slow/hitch frames (>60 ms / <16.7 base fps)
-        // so FSR 3.1.6 optical flow never smears or duplicates rear car bumpers on disoccluded
-        // roads during fast driving, and keep the pacer clamp tight (60 ms).
-        hitch_spike = p.step > Duration::from_millis(60);
-        let step = p.step.clamp(Duration::from_millis(4), Duration::from_millis(60));
-        p.interval = (p.interval + step) / 2;
+        // Shadder v6.9 (from DelusionFix 1.5.2): only reset FG on genuine >140 ms
+        // stalls (not normal 55-75 ms heavy driving frames), clamp step to 8..67 ms,
+        // and smooth 3:1 so FSR 3.1.6 stays locked at 2x without cadence dropouts.
+        hitch_spike = p.step > Duration::from_millis(140);
+        let step = p.step.clamp(Duration::from_millis(8), Duration::from_millis(67));
+        let prev = p.interval.clamp(Duration::from_millis(8), Duration::from_millis(67));
+        p.interval = (prev * 3 + step) / 4;
     }
     let inputs = held(&SUBMITTED).take();
     // Why this frame is presented as it is, if it is.
@@ -1942,7 +1944,17 @@ fn pacer() {
             Some(at) => {
                 let now = Instant::now();
                 if at > now {
-                    WAITING.wait_timeout(presenting, at - now).unwrap_or_else(|e| e.into_inner()).0
+                    let left = at - now;
+                    const SPIN_LEAD: Duration = Duration::from_micros(250);
+                    if left > SPIN_LEAD {
+                        WAITING.wait_timeout(presenting, left - SPIN_LEAD).unwrap_or_else(|e| e.into_inner()).0
+                    } else {
+                        drop(presenting);
+                        while Instant::now() < at {
+                            std::hint::spin_loop();
+                        }
+                        held(&PRESENTING)
+                    }
                 } else {
                     if let Some(p) = presenting.as_mut()
                         && let Some((shown, skipped)) = take_due(&mut p.waiting, now)
