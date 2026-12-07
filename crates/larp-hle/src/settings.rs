@@ -635,6 +635,8 @@ pub unsafe fn applying(block: *mut u8) {
         }
     }
     // SAFETY: the caller's block, writable.
+    unsafe { motion_blur_floor(block) };
+    // SAFETY: the caller's block, writable.
     unsafe { ui_layout(block, first) };
     if first {
         println!(
@@ -645,6 +647,47 @@ pub unsafe fn applying(block: *mut u8) {
                 format!("ours put in: {}", ours.join(", "))
             }
         );
+    }
+}
+
+/// Minimum motion blur substituted when set to off/0 (from CNF / DelusionFix 1.6.0):
+/// under 1 px on screen, avoiding the title's broken zero-blur path that creates
+/// blocky/black outlines and rectangular viewport borders.
+const MOTION_BLUR_LEAST: (f64, f64, f64) = (1.0, 1.0, 0.1);
+
+fn motion_blur_kept(on: f64, limit: f64, scale: f64) -> Option<(f64, f64, f64)> {
+    let off = on == 0.0 || !(limit > 0.0) || !(scale > 0.0);
+    off.then_some(MOTION_BLUR_LEAST)
+}
+
+/// Applies [`MOTION_BLUR_LEAST`] when any of `motion_blur`, `motion_blur_limit`, or
+/// `motion_blur_scale` is 0, unless `LARP_MOTION_BLUR_ZERO=1` keeps true zero.
+///
+/// # Safety
+/// `block` must be the title's writable settings block.
+unsafe fn motion_blur_floor(block: *mut u8) {
+    static KEEP_ZERO: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *KEEP_ZERO.get_or_init(|| std::env::var_os("LARP_MOTION_BLUR_ZERO").is_some_and(|v| v == "1")) {
+        return;
+    }
+    static TARGETS: std::sync::OnceLock<Option<[Target; 3]>> = std::sync::OnceLock::new();
+    let Some([on_t, limit_t, scale_t]) = *TARGETS.get_or_init(|| {
+        let find = |key: &str| SETTINGS.iter().find(|d| d.key == key).map(|d| d.target);
+        Some([find("motion_blur")?, find("motion_blur_limit")?, find("motion_blur_scale")?])
+    }) else {
+        return;
+    };
+    // SAFETY: valid settings fields inside `block`.
+    let (Some(on), Some(limit), Some(scale)) = (unsafe { get(block, on_t) }, unsafe { get(block, limit_t) }, unsafe { get(block, scale_t) }) else {
+        return;
+    };
+    if let Some((new_on, new_limit, new_scale)) = motion_blur_kept(on, limit, scale) {
+        // SAFETY: valid writable settings fields inside `block`.
+        unsafe {
+            put(block, on_t, new_on);
+            put(block, limit_t, new_limit);
+            put(block, scale_t, new_scale);
+        }
     }
 }
 
@@ -667,14 +710,26 @@ fn keep_game_taa() -> bool {
     })
 }
 
-/// Shadder v6.4: applies `ray_tracing` (reduced turns off heavy RT shadows while
-/// keeping RTGI; off disables all `rt_*` switches) and disables game TAA when
-/// DLSS/FSR is active (eliminating double-TAA softness unless `LARP_KEEP_GAME_TAA=1`).
-fn floor(key: &str, written: Option<f64>, _title: f64) -> Option<f64> {
-    match RT_MODE.load(std::sync::atomic::Ordering::Relaxed) {
+/// Applies `ray_tracing` (`reduced` keeps `rt_directional_shadows >= medium` and
+/// `rt_dynamic_shadows` enabled as in `dilih 1.2.3`, while lowering heavy local-light
+/// RT shadow passes and flooring `shadow_soft_shadows` to `low`), disables double-TAA
+/// when DLSS/FSR is active unless `LARP_KEEP_GAME_TAA=1`, and prevents `rt_directional_shadows`
+/// from dropping below `medium` when RT is on (#180 hair/shadow bleaching).
+fn floor(key: &str, written: Option<f64>, title: f64) -> Option<f64> {
+    let rt_mode = RT_MODE.load(std::sync::atomic::Ordering::Relaxed);
+    match rt_mode {
         0 if key.starts_with("rt_") => return Some(0.0),
-        1 if key.starts_with("rt_") && key.ends_with("_shadows") => return Some(0.0),
+        1 if matches!(key, "rt_local_shadows" | "rt_lod_light_shadows") => return Some(0.0),
         _ => {}
+    }
+    if key == "rt_directional_shadows" && rt_mode != 0 {
+        let effective = written.unwrap_or(title);
+        if effective < 1.0 {
+            return Some(1.0);
+        }
+    }
+    if written.is_none() && key == "shadow_soft_shadows" && title > 0.0 {
+        return Some(0.0);
     }
     if written.is_none() && key == "taa" && larp_gpu::dlss::external_active() && !keep_game_taa() {
         return Some(0.0);
@@ -684,7 +739,7 @@ fn floor(key: &str, written: Option<f64>, _title: f64) -> Option<f64> {
 
 #[cfg(test)]
 mod floor_tests {
-    use super::floor;
+    use super::{MOTION_BLUR_LEAST, floor, motion_blur_kept};
 
     #[test]
     fn rt_sun_shadows_never_below_medium() {
@@ -694,6 +749,14 @@ mod floor_tests {
         assert_eq!(floor("rt_directional_shadows", Some(0.0), 3.0), Some(1.0));
         assert_eq!(floor("rt_directional_shadows", Some(3.0), 0.0), Some(3.0));
         assert_eq!(floor("rt_local_shadows", None, 0.0), None);
+    }
+
+    #[test]
+    fn zero_motion_blur_uses_least_safe_floor() {
+        assert_eq!(motion_blur_kept(0.0, 1.0, 0.5), Some(MOTION_BLUR_LEAST));
+        assert_eq!(motion_blur_kept(1.0, 0.0, 0.5), Some(MOTION_BLUR_LEAST));
+        assert_eq!(motion_blur_kept(1.0, 1.0, 0.0), Some(MOTION_BLUR_LEAST));
+        assert_eq!(motion_blur_kept(1.0, 1.0, 0.1), None);
     }
 }
 

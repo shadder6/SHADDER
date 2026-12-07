@@ -213,9 +213,10 @@ namespace ShadderLauncher
                 Preset = "6gb_balanced";
                 ConsoleProfile = "series-s";
                 DlssMode = "balanced";
+                V4DlssPreset = "M";
                 V4RayTracing = "reduced";
-                V4StreamBudgetMb = "2050";
-                V4RtPositionsMb = "192";
+                V4StreamBudgetMb = "2800";
+                V4RtPositionsMb = "256";
                 Sharpen = "0.4";
             }
             else if (hw.VramGb > 6 && hw.VramGb <= 8)
@@ -223,8 +224,9 @@ namespace ShadderLauncher
                 Preset = "6gb_balanced";
                 ConsoleProfile = "series-s";
                 DlssMode = "balanced";
+                V4DlssPreset = "M";
                 V4RayTracing = "reduced";
-                V4StreamBudgetMb = "2400";
+                V4StreamBudgetMb = "3200";
                 V4RtPositionsMb = "256";
                 Sharpen = "0.4";
             }
@@ -277,10 +279,10 @@ namespace ShadderLauncher
         public string ExtraSwitches = "";
         public string EngineCore = "v4_cnf";
         public string V4CardBudgetMb = "default";
-        public string V4StreamBudgetMb = "2050";
+        public string V4StreamBudgetMb = "2800";
         public string V4SubrenderWorkers = "8";
-        public string V4RtPositionsMb = "192";
-        public string V4DlssPreset = "K";
+        public string V4RtPositionsMb = "256";
+        public string V4DlssPreset = "M";
         public string V4Resolution = "1920x1080";
         public string V4TextureDetail = "full";
         public string V4CpuBoost = "balanced_console";
@@ -1131,8 +1133,8 @@ namespace ShadderLauncher
             var hw = HardwareInfo.Current;
             var sp = MakePage("Optimization Presets", "One-click profiles auto-aware of your hardware (" + hw.GpuShortName + " \u2022 " + hw.VramLabel + " \u2022 " + hw.RamLabel + ").");
 
-            _cardBalanced = MakePresetTile("6 GB / Laptop Balanced", "RECOMMENDED (6-8 GB)", "Series S \u2022 Reduced RT (RTGI) \u2022 DLSS Performance (Preset K + CAS) \u2022 2400 MB Stream Budget \u2022 HUD-less FSR 3.1.6 2x", () => ApplyPreset("6gb_balanced"));
-            _cardUltra = MakePresetTile("Low-End Max FPS", "HIGHEST FPS", "Series S \u2022 Ray Tracing Off \u2022 DLSS Performance (Preset K + CAS) \u2022 2200 MB Stream Budget \u2022 Lowest GPU & VRAM load", () => ApplyPreset("6gb_ultra"));
+            _cardBalanced = MakePresetTile("6 GB / Laptop Balanced", "RECOMMENDED (6-8 GB)", "Series S \u2022 Reduced RT (RTGI + Med Sun) \u2022 DLSS Balanced (Preset M + CAS) \u2022 2800 MB Stream Budget \u2022 FSR 3.1.6 2x", () => ApplyPreset("6gb_balanced"));
+            _cardUltra = MakePresetTile("Low-End Max FPS", "HIGHEST FPS", "Series S \u2022 Ray Tracing Off \u2022 DLSS Performance (Preset M + CAS) \u2022 2400 MB Stream Budget \u2022 Lowest GPU & VRAM load", () => ApplyPreset("6gb_ultra"));
             _cardQuality = MakePresetTile("High-End Quality", "10 GB+ VRAM", "Series X \u2022 Full RTGI + RT Shadows \u2022 DLSS Quality (Preset K + CAS) \u2022 Default Stream Budget \u2022 Maximum sharpness", () => ApplyPreset("quality"));
 
             sp.Children.Add(_cardBalanced);
@@ -1565,16 +1567,16 @@ namespace ShadderLauncher
             _cfg.Preset = preset;
             if (preset == "6gb_balanced")
             {
-                _cfg.ConsoleProfile = "series-s"; _cfg.RenderRes = "540"; _cfg.DlssMode = "balanced"; _cfg.DlssPreset = "k"; _cfg.V4DlssPreset = "K";
-                _cfg.V4RayTracing = "reduced"; _cfg.V4StreamBudgetMb = "2050"; _cfg.V4RtPositionsMb = "192"; _cfg.V4CpuBoost = "balanced_console"; _cfg.Sharpen = "0.4";
+                _cfg.ConsoleProfile = "series-s"; _cfg.RenderRes = "540"; _cfg.DlssMode = "balanced"; _cfg.DlssPreset = "m"; _cfg.V4DlssPreset = "M";
+                _cfg.V4RayTracing = "reduced"; _cfg.V4StreamBudgetMb = "2800"; _cfg.V4RtPositionsMb = "256"; _cfg.V4CpuBoost = "balanced_console"; _cfg.Sharpen = "0.4";
                 _cfg.MipBias = "auto-soft"; _cfg.FrameGenType = "fsr"; _cfg.FrameGenX = "2"; _cfg.FpsCap = "60";
                 _cfg.TextureQuality = "half"; _cfg.PoolSmall = "auto"; _cfg.OwnCardTexMb = "1280"; _cfg.TexPark = "1"; _cfg.TexParkPercent = "72";
                 _cfg.Ambient = "0.8"; _cfg.AmbientAir = "0.7"; _cfg.ChromaScrub = true; _cfg.HeapHooks = true; _cfg.StreamRetire = true; _cfg.AskJoinCost = true; _cfg.TitlePriorityCap = true;
             }
             else if (preset == "6gb_ultra")
             {
-                _cfg.ConsoleProfile = "series-s"; _cfg.RenderRes = "540"; _cfg.DlssMode = "performance"; _cfg.DlssPreset = "k"; _cfg.V4DlssPreset = "K";
-                _cfg.V4RayTracing = "off"; _cfg.V4StreamBudgetMb = "2050"; _cfg.V4RtPositionsMb = "192"; _cfg.V4CpuBoost = "max_fps"; _cfg.Sharpen = "0.2";
+                _cfg.ConsoleProfile = "series-s"; _cfg.RenderRes = "540"; _cfg.DlssMode = "performance"; _cfg.DlssPreset = "m"; _cfg.V4DlssPreset = "M";
+                _cfg.V4RayTracing = "off"; _cfg.V4StreamBudgetMb = "2400"; _cfg.V4RtPositionsMb = "192"; _cfg.V4CpuBoost = "max_fps"; _cfg.Sharpen = "0.3";
                 _cfg.MipBias = "auto-soft"; _cfg.FrameGenType = "fsr"; _cfg.FrameGenX = "2"; _cfg.FpsCap = "60";
                 _cfg.TextureQuality = "low"; _cfg.PoolSmall = "auto"; _cfg.OwnCardTexMb = "1024"; _cfg.TexPark = "1"; _cfg.TexParkPercent = "62";
                 _cfg.Ambient = "0.6"; _cfg.AmbientAir = "0.55"; _cfg.ChromaScrub = true; _cfg.HeapHooks = true; _cfg.StreamRetire = true; _cfg.AskJoinCost = true; _cfg.TitlePriorityCap = true;
@@ -1869,8 +1871,8 @@ namespace ShadderLauncher
                     untested["bvh_quality"] = "low";
                     untested["rt_lod_light_shadows"] = "default";
                     untested["rt_dynamic_shadows"] = "default";
-                    untested["lod_scale"] = "default";
-                    untested["grass_lod"] = "default";
+                    untested["lod_scale"] = "0.85";
+                    untested["grass_lod"] = "0.75";
                     untested["tex_lod_scale_global"] = "1";
                     untested["small_cull_threshold"] = "1";
                     untested["texture_streaming_quality"] = "high";

@@ -824,8 +824,7 @@ enum Shown {
     Kept,
 }
 
-/// A late pacer cannot display pictures at deadlines already passed.
-/// Keep the newest one due, but never skip the title's own picture.
+/// Keeps the newest picture due, never skipping the title's own picture.
 fn take_due(waiting: &mut VecDeque<(Instant, Shown)>, now: Instant) -> Option<(Shown, u64)> {
     let mut skipped = 0;
     while let Some(&(at, shown)) = waiting.front() {
@@ -837,6 +836,37 @@ fn take_due(waiting: &mut VecDeque<(Instant, Shown)>, now: Instant) -> Option<(S
         skipped += 1;
     }
     None
+}
+
+/// Schedules the generated frames (beyond `0` when `!recovering`, or all `0..each`
+/// when recovering from a late frame) and the title's `Kept` frame at even steps.
+fn schedule_pictures(waiting: &mut VecDeque<(Instant, Shown)>, now: Instant, interval: Duration, each: u32, recovering: bool) {
+    let extra_slot = u32::from(recovering);
+    let step = interval / (each + 1 + extra_slot);
+    for index in (1 - extra_slot)..each {
+        waiting.push_back((now + step * (index + extra_slot), Shown::Generated(index as usize)));
+    }
+    waiting.push_back((now + step * (each + extra_slot), Shown::Kept));
+}
+
+/// Shifts waiting picture deadlines by the time the card took to finish `Generated(0)`,
+/// preserving `Kept`'s deadline when recovering or pacing multi-frame batches so it never
+/// overruns the next native present.
+fn anchor_deadlines(waiting: &mut VecDeque<(Instant, Shown)>, start: Instant, shift: Duration) {
+    let recovering = matches!(waiting.front(), Some((_, Shown::Generated(0))));
+    if recovering || waiting.len() >= 3 {
+        let Some(last) = waiting.back().map(|&(at, _)| at) else { return };
+        let first = (start + shift).min(last);
+        let span = last - first;
+        let count = waiting.len() as u32;
+        for (i, (at, _)) in waiting.iter_mut().enumerate() {
+            *at = first + span * (i as u32 + 1) / count;
+        }
+    } else {
+        for (at, _) in waiting {
+            *at += shift;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1064,8 +1094,10 @@ impl Presenting {
 
     /// The title's next frame is here: of what still waits, the generated
     /// pictures are let go and the title's own picture is shown now.
-    fn catch_up(&mut self, host: &Host) {
+    /// Returns `true` if a waiting `Kept` frame had to be shown late here.
+    fn catch_up(&mut self, host: &Host) -> bool {
         self.anchor = None;
+        let mut late = false;
         let waiting = std::mem::take(&mut self.waiting);
         for (_, shown) in waiting {
             match shown {
@@ -1075,9 +1107,11 @@ impl Presenting {
                 Shown::Kept => {
                     LATE.fetch_add(1, Relaxed);
                     self.show(host, Shown::Kept);
+                    late = true;
                 }
             }
         }
+        late
     }
 
     /// Waits until every list of ours has run (bounded: a removed device
@@ -1329,19 +1363,13 @@ pub(crate) fn present(
         p.swap_chain = swap_chain.clone();
     }
     // What still waits is shown in the window as it was when it was made.
-    p.catch_up(host);
+    let late = p.catch_up(host);
     p.window = (window, format);
     TITLE_FRAMES.fetch_add(1, Relaxed);
     let now = Instant::now();
-    let mut hitch_spike = false;
     if let Some(last) = p.last.replace(now) {
         p.step = now.duration_since(last);
-        // Shadder v6.5 / v7.0: skip interpolating across slow/hitch frames (>60 ms / <16.7 fps)
-        // so FSR 3.1.6 optical flow never paints double bumpers/plates or boxy edge borders
-        // when displacement exceeds its optical-flow search radius.
-        hitch_spike = p.step > Duration::from_millis(60);
-        let step = clamp_step(p.step);
-        p.interval = (p.interval + step) / 2;
+        p.interval = smooth_step(p.interval, p.step);
     }
     let inputs = held(&SUBMITTED).take();
     // Why this frame is presented as it is, if it is.
@@ -1351,7 +1379,7 @@ pub(crate) fn present(
         p.earlier = None;
         false
     };
-    if plain || hitch_spike {
+    if plain {
         return aside(p, &STEPPED_ASIDE);
     }
     let Some(inputs) = inputs else { return aside(p, &NO_INPUTS) };
@@ -1434,7 +1462,7 @@ pub(crate) fn present(
     // Why the generation failed, if it did.
     let mut failure: Option<String> = None;
     let swap_chain = p.swap_chain.as_raw();
-    let frame_ms = (p.step.as_secs_f32() * 1000.0).clamp(4.0, 60.0);
+    let frame_ms = clamp_step(p.step).as_secs_f32() * 1000.0;
     // The colour without the interface is only wanted where the interface is no plane of the present.
     let hudless = if over.is_empty() { hudless } else { None };
     let ran = p.run(host, |list| {
@@ -1593,19 +1621,40 @@ pub(crate) fn present(
     p.earlier = Some(view);
     RESETS.fetch_add(u64::from(reset), Relaxed);
     GENERATED[generator.index()].fetch_add(u64::from(each), Relaxed);
-    // The first generated frame now;
-    // the others and the title's own at even steps of its frame time.
-    let step = p.interval / (each + 1);
-    p.show(host, Shown::Generated(0));
-    // The steps start when the card has made that picture (`pacer`).
-    p.anchor = pace_from_made().then_some((p.sent, now));
-    for k in 1..each {
-        p.waiting.push_back((now + step * k, Shown::Generated(k as usize)));
+    // Show the first generated frame immediately unless catch-up just presented
+    // the previous real frame; queue the remaining generated and kept frames evenly.
+    if !late {
+        p.show(host, Shown::Generated(0));
     }
-    p.waiting.push_back((now + step * each, Shown::Kept));
+    p.anchor = pace_from_made().then_some((p.sent, now));
+    let interval = p.interval;
+    schedule_pictures(&mut p.waiting, now, interval, each, late);
     drop(presenting);
     WAITING.notify_one();
+    say_running(generator, each);
     true
+}
+
+/// Logs periodic frame-generation cadence telemetry every 10 seconds while running.
+fn say_running(generator: Generator, each: u32) {
+    static LAST: Mutex<Option<(Instant, u64, u64)>> = Mutex::new(None);
+    let frames = TITLE_FRAMES.load(Relaxed);
+    let presents = PRESENTED.load(Relaxed);
+    let mut last = held(&LAST);
+    if let Some((at, _, _)) = *last
+        && at.elapsed() < Duration::from_secs(10)
+    {
+        return;
+    } else if let Some((_, f0, p0)) = *last {
+        tracing::info!(
+            generated_each = each,
+            presented_each = format_args!("{:.2}", (presents.saturating_sub(p0)) as f64 / frames.saturating_sub(f0).max(1) as f64),
+            dropped = DROPPED.load(Relaxed),
+            "{} frame generation: running (larp shows and paces)",
+            generator.name()
+        );
+    }
+    *last = Some((Instant::now(), frames, presents));
 }
 
 /// DLSS, through Streamline: the frames generated to each of the title's
@@ -1898,12 +1947,14 @@ pub(crate) fn before_resize() {
     p.wait();
 }
 
-/// Whether the steps between shown pictures start when the card has made
-/// the first generated one (`LARP_FG_PACE_MADE`, on unless `0`) or at the
-/// title's present, as before.
-/// Bounds the measured interval to 4..60 ms (matching v6.5's FSR optical-flow clamp).
+/// Bounds the measured interval (8..67 ms = 15..125 fps) for pacing and FSR optical flow.
 fn clamp_step(step: Duration) -> Duration {
-    step.clamp(Duration::from_millis(4), Duration::from_millis(60))
+    step.clamp(Duration::from_millis(8), Duration::from_millis(67))
+}
+
+/// 3:1 EMA smoothing so single frame hiccups do not throw off pacing.
+fn smooth_step(previous: Duration, measured: Duration) -> Duration {
+    (clamp_step(previous) * 3 + clamp_step(measured)) / 4
 }
 
 fn pace_from_made() -> bool {
@@ -1911,12 +1962,13 @@ fn pace_from_made() -> bool {
     *ON.get_or_init(|| std::env::var("LARP_FG_PACE_MADE").map_or(true, |v| v.trim() != "0"))
 }
 
-/// Maximum fence-wait / schedule-shift budget for `pacer()`'s anchor (PR #803):
-/// keeps `Kept` strictly ahead of the next title present across 2x/3x/4x.
-fn anchor_wait_cap(interval: Duration, each: u32) -> Duration {
-    let slot = interval / (each.max(1) + 1);
-    let margin = Duration::from_millis(1).min(slot / 4);
-    slot.saturating_sub(margin)
+/// Maximum fence-wait / schedule-shift budget for `pacer()`'s anchor:
+/// bounds the shift by the scheduled `Kept` deadline slack so recovery batches
+/// stay strictly ahead of the next title present.
+fn anchor_wait_cap(interval: Duration, last: Duration) -> Duration {
+    let slack = interval.saturating_sub(last);
+    let margin = Duration::from_millis(1).min(slack / 4);
+    slack.saturating_sub(margin)
 }
 
 /// The thread that shows the pictures that wait, each at its time.
@@ -1931,14 +1983,11 @@ fn pacer() {
             // SAFETY: our fence.
             let made = unsafe { p.fence.GetCompletedValue() } >= value;
             let took = since.elapsed();
-            let each = (p.waiting.len() as u32).max(generated_each()).max(1);
-            let most = anchor_wait_cap(p.interval, each);
+            let last = p.waiting.back().map_or(p.interval, |(at, _)| at.saturating_duration_since(since));
+            let most = anchor_wait_cap(p.interval, last);
             if made || took >= most {
                 p.anchor = None;
-                let shift = took.min(most);
-                for (at, _) in p.waiting.iter_mut() {
-                    *at += shift;
-                }
+                anchor_deadlines(&mut p.waiting, since, took.min(most));
             } else {
                 presenting = WAITING
                     .wait_timeout(presenting, Duration::from_micros(500))
