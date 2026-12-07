@@ -213,10 +213,9 @@ fn chosen() -> Generator {
         1 if crate::vendor::vendor() == crate::vendor::NVIDIA => Generator::Dlss,
         2 => Generator::Fsr,
         3 => Generator::Mvfg,
-        // Default: DLSS where available, else MVFG (zero FSR boxy border / rear-bumper
-        // trapezoid, 72 MB less VRAM, now spin-paced with 140 ms hitch threshold), else FSR.
-        _ if !can(Generator::Dlss) && can(Generator::Mvfg) => Generator::Mvfg,
+        // Default: DLSS where available, else FSR 3.1.6 (the owner's pick), else MVFG.
         _ if !can(Generator::Dlss) && can(Generator::Fsr) => Generator::Fsr,
+        _ if !can(Generator::Dlss) && can(Generator::Mvfg) => Generator::Mvfg,
         _ => Generator::Dlss,
     }
 }
@@ -1323,12 +1322,15 @@ pub(crate) fn present(
     let mut hitch_spike = false;
     if let Some(last) = p.last.replace(now) {
         p.step = now.duration_since(last);
-        // Shadder v6.9 (from DelusionFix 1.5.2): only reset FG on genuine >140 ms
-        // stalls (not normal 55-75 ms heavy driving frames), clamp step to 8..67 ms,
-        // and smooth 3:1 so FSR 3.1.6 stays locked at 2x without cadence dropouts.
-        hitch_spike = p.step > Duration::from_millis(140);
-        let step = p.step.clamp(Duration::from_millis(8), Duration::from_millis(67));
-        let prev = p.interval.clamp(Duration::from_millis(8), Duration::from_millis(67));
+        // Shadder v7.0: a frame is a hitch (no interpolation across it, so no smear
+        // behind cars) when it is over 60 ms AND well above the recent typical step,
+        // or over 140 ms outright. Steady 50-60 ms frames at a low base rate keep their
+        // generated frames instead of flickering between generated and plain.
+        let typical = p.interval.max(Duration::from_millis(8));
+        hitch_spike = p.step > Duration::from_millis(140)
+            || (p.step > Duration::from_millis(60) && p.step.as_secs_f64() > typical.as_secs_f64() * 1.8);
+        let step = clamp_step(p.step);
+        let prev = clamp_step(p.interval);
         p.interval = (prev * 3 + step) / 4;
     }
     let inputs = held(&SUBMITTED).take();
@@ -1422,7 +1424,8 @@ pub(crate) fn present(
     // Why the generation failed, if it did.
     let mut failure: Option<String> = None;
     let swap_chain = p.swap_chain.as_raw();
-    let frame_ms = (p.step.as_secs_f32() * 1000.0).clamp(1.0, 60.0);
+    // As DelusionFix 1.5.2: the measured step bounded to 8..67 ms for FSR's optical-flow input.
+    let frame_ms = clamp_step(p.step).as_secs_f32() * 1000.0;
     // The colour without the interface is only wanted where the interface is no plane of the present.
     let hudless = if over.is_empty() { hudless } else { None };
     let ran = p.run(host, |list| {
@@ -1897,6 +1900,12 @@ pub(crate) fn before_resize() {
 /// Whether the steps between shown pictures start when the card has made
 /// the first generated one (`LARP_FG_PACE_MADE`, on unless `0`) or at the
 /// title's present, as before.
+/// Bounds the measured interval for pacing and the FSR optical-flow input
+/// (as DelusionFix 1.5.2).
+fn clamp_step(step: Duration) -> Duration {
+    step.clamp(Duration::from_millis(8), Duration::from_millis(67))
+}
+
 fn pace_from_made() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("LARP_FG_PACE_MADE").map_or(true, |v| v.trim() != "0"))

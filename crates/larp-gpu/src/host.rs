@@ -12686,10 +12686,17 @@ impl Host {
             })
             .collect();
         let own = (desc.Width as u32, desc.Height);
-        // Shadder v6.6 (from POLSKAGUROM): keep the swap chain at the title's output
-        // resolution (`own`, e.g. 1920x1080) instead of expanding to 4K for the UI plane —
-        // eliminates the 4K stretch pass, saves ~100-120 MB VRAM, and boosts FPS ~15-20%.
-        let (width, height) = own;
+        // Shadder v7.0: back to the layer's own sizing (v6.5, the look the owner liked):
+        // the swap chain is as large as the biggest plane the title presents (its UI
+        // plane is 4K), so the interface is drawn crisp and the map/menu planes compose
+        // as they always did. `LARP_NATIVE_SWAPCHAIN=1` keeps it at the picture's size
+        // (about 100 MB less VRAM, a softer interface).
+        let native = std::env::var_os("LARP_NATIVE_SWAPCHAIN").is_some_and(|v| v == "1");
+        let (width, height) = if native {
+            own
+        } else {
+            over.iter().fold(own, |(w, h), plane| (w.max(plane.2), h.max(plane.3)))
+        };
         // The first plane is copied where it has the picture's size and no
         // exposure adjustment is active; otherwise it is drawn through `planes`.
         let whole = own == (width, height) && !crate::planes::exposure_active();
