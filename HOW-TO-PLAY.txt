@@ -40,13 +40,14 @@ IMPORTANT:
     1. Click Browse and select your `game_scarlett_master.exe`.
     2. Pick your hardware settings:
          - 6 GB Laptop (RTX 3060 / 4050):
-             Console: series-s | Resolution: 1920x1080 | Upscaler: DLSS
+             Console: series-s | Resolution: 1920x1080 | Upscaler: DLSS Balanced
              DLSS Preset: K | Ray Tracing: reduced (keeps RTGI, cuts heavy RT shadows)
-             Stream Budget: 1800 MB | Frame Gen: FSR 3.1.6 (HUD-less, default)
-             Sharpening: CAS (0.2) + ChromaScrub
+             Stream Budget: 2050 MB | Frame Gen: FSR 3.1.6 (HUD-less, default)
+             Sharpening: CAS (0.4) + ChromaScrub | Shadows: Soft Low / BVH Low
          - 8 GB GPU (RTX 3070 / 4060 / RX 7600):
-             Console: series-s | Resolution: 1920x1080 | Ray Tracing: full
-             Frame Gen: FSR 3.1.6 (HUD-less) | Stream Budget: 2400 MB
+             Console: series-s | Resolution: 1920x1080 | Upscaler: DLSS Balanced
+             Ray Tracing: reduced/full | Frame Gen: FSR 3.1.6 (HUD-less)
+             Stream Budget: 2400 MB | Sharpening: CAS (0.4)
          - 12 GB+ GPU (RTX 4070+ / 50 Series):
              Console: series-x | Resolution: 1440p or 4K | Ray Tracing: full
              Frame Gen: FSR 3.1.6 or DLSS-G | Stream Budget: default

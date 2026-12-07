@@ -212,11 +212,11 @@ namespace ShadderLauncher
             {
                 Preset = "6gb_balanced";
                 ConsoleProfile = "series-s";
-                DlssMode = "performance";
+                DlssMode = "balanced";
                 V4RayTracing = "reduced";
                 V4StreamBudgetMb = "2050";
                 V4RtPositionsMb = "192";
-                Sharpen = "0.2";
+                Sharpen = "0.4";
             }
             else if (hw.VramGb > 6 && hw.VramGb <= 8)
             {
@@ -226,7 +226,7 @@ namespace ShadderLauncher
                 V4RayTracing = "reduced";
                 V4StreamBudgetMb = "2400";
                 V4RtPositionsMb = "256";
-                Sharpen = "0.2";
+                Sharpen = "0.4";
             }
             else if (hw.VramGb > 8)
             {
@@ -237,20 +237,20 @@ namespace ShadderLauncher
                 V4StreamBudgetMb = "default";
                 V4RtPositionsMb = "512";
                 V4CpuBoost = "off_stock";
-                Sharpen = "0.2";
+                Sharpen = "0.3";
             }
         }
 
         public string Preset = "6gb_balanced";
         public string ConsoleProfile = "series-s";
         public string RenderRes = "540";
-        public string DlssMode = "performance";
+        public string DlssMode = "balanced";
         public string DlssPreset = "k";
         public string MipBias = "auto-soft";
         public string FrameGenType = "fsr";
         public string FrameGenX = "2";
         public string FpsCap = "60";
-        public string Sharpen = "0.2";
+        public string Sharpen = "0.4";
         public bool ShowHudPanel = true;
         public bool ShowFpsLine = true;
 
@@ -1565,8 +1565,8 @@ namespace ShadderLauncher
             _cfg.Preset = preset;
             if (preset == "6gb_balanced")
             {
-                _cfg.ConsoleProfile = "series-s"; _cfg.RenderRes = "540"; _cfg.DlssMode = "performance"; _cfg.DlssPreset = "k"; _cfg.V4DlssPreset = "K";
-                _cfg.V4RayTracing = "reduced"; _cfg.V4StreamBudgetMb = "2050"; _cfg.V4RtPositionsMb = "192"; _cfg.V4CpuBoost = "balanced_console"; _cfg.Sharpen = "0.2";
+                _cfg.ConsoleProfile = "series-s"; _cfg.RenderRes = "540"; _cfg.DlssMode = "balanced"; _cfg.DlssPreset = "k"; _cfg.V4DlssPreset = "K";
+                _cfg.V4RayTracing = "reduced"; _cfg.V4StreamBudgetMb = "2050"; _cfg.V4RtPositionsMb = "192"; _cfg.V4CpuBoost = "balanced_console"; _cfg.Sharpen = "0.4";
                 _cfg.MipBias = "auto-soft"; _cfg.FrameGenType = "fsr"; _cfg.FrameGenX = "2"; _cfg.FpsCap = "60";
                 _cfg.TextureQuality = "half"; _cfg.PoolSmall = "auto"; _cfg.OwnCardTexMb = "1280"; _cfg.TexPark = "1"; _cfg.TexParkPercent = "72";
                 _cfg.Ambient = "0.8"; _cfg.AmbientAir = "0.7"; _cfg.ChromaScrub = true; _cfg.HeapHooks = true; _cfg.StreamRetire = true; _cfg.AskJoinCost = true; _cfg.TitlePriorityCap = true;
@@ -1866,14 +1866,16 @@ namespace ShadderLauncher
                 string boost = string.IsNullOrWhiteSpace(_cfg.V4CpuBoost) ? "balanced_console" : _cfg.V4CpuBoost;
                 if (boost == "balanced_console")
                 {
-                    untested["bvh_quality"] = "default";
+                    untested["bvh_quality"] = "low";
                     untested["rt_lod_light_shadows"] = "default";
                     untested["rt_dynamic_shadows"] = "default";
                     untested["lod_scale"] = "default";
                     untested["grass_lod"] = "default";
                     untested["tex_lod_scale_global"] = "1";
                     untested["small_cull_threshold"] = "1";
+                    untested["texture_streaming_quality"] = "high";
                     untested["max_tex_upgrades_per_frame"] = "default";
+                    untested["shadow_soft_shadows"] = "low";
                     untested["shadow_grass_shadows"] = "low";
                     untested["shadow_particle_shadows"] = "off";
                     untested["vehicle_hd_count"] = "default";
@@ -1885,14 +1887,16 @@ namespace ShadderLauncher
                 }
                 else if (boost == "max_fps")
                 {
-                    untested["bvh_quality"] = "default";
+                    untested["bvh_quality"] = "low";
                     untested["rt_lod_light_shadows"] = "default";
                     untested["rt_dynamic_shadows"] = "default";
                     untested["lod_scale"] = "0.75";
                     untested["grass_lod"] = "0.5";
                     untested["tex_lod_scale_global"] = "1";
                     untested["small_cull_threshold"] = "2";
+                    untested["texture_streaming_quality"] = "medium";
                     untested["max_tex_upgrades_per_frame"] = "default";
+                    untested["shadow_soft_shadows"] = "low";
                     untested["shadow_grass_shadows"] = "low";
                     untested["shadow_particle_shadows"] = "off";
                     untested["vehicle_hd_count"] = "default";
@@ -1906,7 +1910,8 @@ namespace ShadderLauncher
                 {
                     string[] resetKeys = new[] {
                         "bvh_quality", "rt_lod_light_shadows", "rt_dynamic_shadows", "lod_scale",
-                        "grass_lod", "tex_lod_scale_global", "small_cull_threshold", "max_tex_upgrades_per_frame",
+                        "grass_lod", "tex_lod_scale_global", "small_cull_threshold", "texture_streaming_quality",
+                        "max_tex_upgrades_per_frame", "shadow_soft_shadows",
                         "shadow_grass_shadows", "shadow_particle_shadows", "vehicle_hd_count",
                         "tree_tessellation_enabled", "water_tessellation_quality", "hair_gpu_memory_budget",
                         "map_msaa", "ssro_sample_count"

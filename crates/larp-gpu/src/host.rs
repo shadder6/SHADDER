@@ -666,23 +666,43 @@ pub(crate) fn available_physical_ram() -> Option<u64> {
 }
 
 /// Effective idle timeout (in milliseconds) for system-RAM caches (loose
-/// shadows), scaled down
-/// when free physical RAM is low. Never returns less than 2,000 ms.
+/// shadows), scaled down when free physical RAM is low. Never returns less than 2,000 ms.
 pub(crate) fn ram_idle_ms(avail_phys: Option<u64>) -> u64 {
+    idle_ms_for(avail_phys, memory_saver())
+}
+
+fn idle_ms_for(avail_phys: Option<u64>, saver: bool) -> u64 {
     const GIB: u64 = 1024 * 1024 * 1024;
-    const NORMAL_MS: u64 = 10_000;
-    const MODERATE_MS: u64 = 5_000;
+    let normal_ms: u64 = if saver { 5_000 } else { 10_000 };
+    let moderate_ms: u64 = if saver { 3_000 } else { 5_000 };
     const HIGH_MS: u64 = 2_000;
     let Some(avail) = avail_phys else {
-        return NORMAL_MS;
+        return normal_ms;
     };
     if avail < 2 * GIB {
         HIGH_MS
     } else if avail < 4 * GIB {
-        MODERATE_MS
+        moderate_ms
     } else {
-        NORMAL_MS
+        normal_ms
     }
+}
+
+/// `LARP_MEMORY_SAVER` (GIMZZY's larp fork v3.0.0 / dilih 1.2.3):
+/// loose shadows let go after 5 s idle instead of 10 (3 s under 4 GB free).
+/// On by default to prevent 16 GB laptop pagefile thrashing; `0`/`off` disables.
+fn memory_saver() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = match std::env::var("LARP_MEMORY_SAVER").as_deref().map(|v| v.trim().to_ascii_lowercase()) {
+            Ok(v) if v == "0" || v == "off" || v == "false" => false,
+            _ => true,
+        };
+        if on {
+            tracing::info!("memory saver (LARP_MEMORY_SAVER=1): idle copies in PC memory release after 5s");
+        }
+        on
+    })
 }
 
 /// How many references are held on a host object (its COM count): ours
@@ -12680,16 +12700,15 @@ impl Host {
             })
             .collect();
         let own = (desc.Width as u32, desc.Height);
-        // Shadder v7.0: back to the layer's own sizing (v6.5, the look the owner liked):
-        // the swap chain is as large as the biggest plane the title presents (its UI
-        // plane is 4K), so the interface is drawn crisp and the map/menu planes compose
-        // as they always did. `LARP_NATIVE_SWAPCHAIN=1` keeps it at the picture's size
-        // (about 100 MB less VRAM, a softer interface).
-        let native = std::env::var_os("LARP_NATIVE_SWAPCHAIN").is_some_and(|v| v == "1");
-        let (width, height) = if native {
-            own
-        } else {
+        // Shadder v7.0: native output swap chain by default (matches v6.9: 8.2 ms prep, -100 MB VRAM
+        // on 6 GB cards, eliminates unnecessary 4K UI stretch pass). Set `LARP_4K_UI_SWAPCHAIN=1`
+        // (or `LARP_NATIVE_SWAPCHAIN=0`) to expand the swap chain to the 4K UI plane.
+        let stretch_4k = std::env::var_os("LARP_4K_UI_SWAPCHAIN").is_some_and(|v| v == "1")
+            || std::env::var_os("LARP_NATIVE_SWAPCHAIN").is_some_and(|v| v == "0");
+        let (width, height) = if stretch_4k {
             over.iter().fold(own, |(w, h), plane| (w.max(plane.2), h.max(plane.3)))
+        } else {
+            own
         };
         // The first plane is copied where it has the picture's size and no
         // exposure adjustment is active; otherwise it is drawn through `planes`.

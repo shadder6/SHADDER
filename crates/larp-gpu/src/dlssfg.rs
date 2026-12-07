@@ -474,7 +474,16 @@ struct Inputs {
     camera: Option<Camera>,
 }
 
-static COPIES: Mutex<Option<Arc<InputCopies>>> = Mutex::new(None);
+/// Ring size for depth/motion-vector input copies so consecutive frames do
+/// not overwrite or stall on an in-flight copy pair (`larp-dilih 1.2.3`).
+const COPY_SETS: usize = 4;
+
+struct CopySets {
+    sets: Vec<Arc<InputCopies>>,
+    next: usize,
+}
+
+static COPIES: Mutex<CopySets> = Mutex::new(CopySets { sets: Vec::new(), next: 0 });
 
 /// Inputs by the title list their dispatch was recorded into, until that
 /// list is submitted; and whether there are any.
@@ -534,13 +543,19 @@ pub(crate) fn texture(desc: &D3D12_RESOURCE_DESC, state: D3D12_RESOURCE_STATES) 
 }
 
 /// Our copies for a depth and a motion vector texture of the title: the
-/// ones there are if they fit, else new ones.
+/// next slot in the [`COPY_SETS`] ring if it fits, else a new pair.
 fn input_copies(depth: &ID3D12Resource, vectors: &ID3D12Resource) -> Option<Arc<InputCopies>> {
     let (depth_desc, depth_key) = describe(depth);
     let (vectors_desc, vectors_key) = describe(vectors);
     let mut slot = held(&COPIES);
-    if let Some(copies) = slot.as_ref().filter(|c| c.made_for == [depth_key, vectors_key]) {
-        return Some(copies.clone());
+    if slot.sets.first().is_some_and(|c| c.made_for != [depth_key, vectors_key]) {
+        slot.sets.clear();
+        slot.next = 0;
+    }
+    if slot.sets.len() >= COPY_SETS {
+        let at = slot.next % COPY_SETS;
+        slot.next = at + 1;
+        return Some(slot.sets[at].clone());
     }
     // As the title's, less what only its own use needs: a copy is written
     // by copies and read by the feature.
@@ -560,7 +575,8 @@ fn input_copies(depth: &ID3D12Resource, vectors: &ID3D12Resource) -> Option<Arc<
         motion_vectors = format_args!("{}x{} format {}", vectors_key.0, vectors_key.1, vectors_key.2),
         "frame generation: copies of the frame's depth and motion vectors made"
     );
-    *slot = Some(made.clone());
+    slot.sets.push(made.clone());
+    slot.next = slot.sets.len() % COPY_SETS;
     Some(made)
 }
 
@@ -1048,10 +1064,8 @@ impl Presenting {
 
     /// The title's next frame is here: of what still waits, the generated
     /// pictures are let go and the title's own picture is shown now.
-    /// Returns true if `Shown::Kept` was presented late right now.
-    fn catch_up(&mut self, host: &Host) -> bool {
+    fn catch_up(&mut self, host: &Host) {
         self.anchor = None;
-        let mut late = false;
         let waiting = std::mem::take(&mut self.waiting);
         for (_, shown) in waiting {
             match shown {
@@ -1061,11 +1075,9 @@ impl Presenting {
                 Shown::Kept => {
                     LATE.fetch_add(1, Relaxed);
                     self.show(host, Shown::Kept);
-                    late = true;
                 }
             }
         }
-        late
     }
 
     /// Waits until every list of ours has run (bounded: a removed device
@@ -1203,7 +1215,9 @@ fn forget_inputs() {
     held(&PENDING).clear();
     PENDING_ANY.store(false, Relaxed);
     *held(&SUBMITTED) = None;
-    *held(&COPIES) = None;
+    let mut copies = held(&COPIES);
+    copies.sets.clear();
+    copies.next = 0;
 }
 
 /// Takes up `wanted`, the generator and count asked for, at this present
@@ -1315,23 +1329,19 @@ pub(crate) fn present(
         p.swap_chain = swap_chain.clone();
     }
     // What still waits is shown in the window as it was when it was made.
-    let late = p.catch_up(host);
+    p.catch_up(host);
     p.window = (window, format);
     TITLE_FRAMES.fetch_add(1, Relaxed);
     let now = Instant::now();
     let mut hitch_spike = false;
     if let Some(last) = p.last.replace(now) {
         p.step = now.duration_since(last);
-        // Shadder v7.0: a frame is a hitch (no interpolation across it, so no smear
-        // behind cars) when it is over 60 ms AND well above the recent typical step,
-        // or over 140 ms outright. Steady 50-60 ms frames at a low base rate keep their
-        // generated frames instead of flickering between generated and plain.
-        let typical = p.interval.max(Duration::from_millis(8));
-        hitch_spike = p.step > Duration::from_millis(140)
-            || (p.step > Duration::from_millis(60) && p.step.as_secs_f64() > typical.as_secs_f64() * 1.8);
+        // Shadder v6.5 / v7.0: skip interpolating across slow/hitch frames (>60 ms / <16.7 fps)
+        // so FSR 3.1.6 optical flow never paints double bumpers/plates or boxy edge borders
+        // when displacement exceeds its optical-flow search radius.
+        hitch_spike = p.step > Duration::from_millis(60);
         let step = clamp_step(p.step);
-        let prev = clamp_step(p.interval);
-        p.interval = (prev * 3 + step) / 4;
+        p.interval = (p.interval + step) / 2;
     }
     let inputs = held(&SUBMITTED).take();
     // Why this frame is presented as it is, if it is.
@@ -1424,8 +1434,7 @@ pub(crate) fn present(
     // Why the generation failed, if it did.
     let mut failure: Option<String> = None;
     let swap_chain = p.swap_chain.as_raw();
-    // As DelusionFix 1.5.2: the measured step bounded to 8..67 ms for FSR's optical-flow input.
-    let frame_ms = clamp_step(p.step).as_secs_f32() * 1000.0;
+    let frame_ms = (p.step.as_secs_f32() * 1000.0).clamp(4.0, 60.0);
     // The colour without the interface is only wanted where the interface is no plane of the present.
     let hudless = if over.is_empty() { hudless } else { None };
     let ran = p.run(host, |list| {
@@ -1584,24 +1593,16 @@ pub(crate) fn present(
     p.earlier = Some(view);
     RESETS.fetch_add(u64::from(reset), Relaxed);
     GENERATED[generator.index()].fetch_add(u64::from(each), Relaxed);
-    // The first generated frame now (unless `catch_up` just showed Kept);
+    // The first generated frame now;
     // the others and the title's own at even steps of its frame time.
     let step = p.interval / (each + 1);
-    if late {
-        p.anchor = pace_from_made().then_some((p.sent, now));
-        for k in 0..each {
-            p.waiting.push_back((now + step * (k + 1), Shown::Generated(k as usize)));
-        }
-        p.waiting.push_back((now + step * (each + 1), Shown::Kept));
-    } else {
-        p.show(host, Shown::Generated(0));
-        // The steps start when the card has made that picture (`pacer`).
-        p.anchor = pace_from_made().then_some((p.sent, now));
-        for k in 1..each {
-            p.waiting.push_back((now + step * k, Shown::Generated(k as usize)));
-        }
-        p.waiting.push_back((now + step * each, Shown::Kept));
+    p.show(host, Shown::Generated(0));
+    // The steps start when the card has made that picture (`pacer`).
+    p.anchor = pace_from_made().then_some((p.sent, now));
+    for k in 1..each {
+        p.waiting.push_back((now + step * k, Shown::Generated(k as usize)));
     }
+    p.waiting.push_back((now + step * each, Shown::Kept));
     drop(presenting);
     WAITING.notify_one();
     true
@@ -1900,10 +1901,9 @@ pub(crate) fn before_resize() {
 /// Whether the steps between shown pictures start when the card has made
 /// the first generated one (`LARP_FG_PACE_MADE`, on unless `0`) or at the
 /// title's present, as before.
-/// Bounds the measured interval for pacing and the FSR optical-flow input
-/// (as DelusionFix 1.5.2).
+/// Bounds the measured interval to 4..60 ms (matching v6.5's FSR optical-flow clamp).
 fn clamp_step(step: Duration) -> Duration {
-    step.clamp(Duration::from_millis(8), Duration::from_millis(67))
+    step.clamp(Duration::from_millis(4), Duration::from_millis(60))
 }
 
 fn pace_from_made() -> bool {

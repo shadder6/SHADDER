@@ -64,8 +64,9 @@ pub(super) enum Mode {
 pub(super) fn mode() -> Mode {
     static MODE: OnceLock<Mode> = OnceLock::new();
     *MODE.get_or_init(|| match std::env::var("LARP_RECORD_SIDE").as_deref().map(str::trim) {
-        // On by default in larp-dilih 1.2.3 (PERF-GC-threads/threads2: long frames 20.6 and 15.5 a minute -> 0.4 and 2.6).
-        Err(_) => Mode::Live,
+        // Opt-in on 8-core hosts (`LARP_RECORD_SIDE=1`): pinning all 25 recording/job threads to prio 15
+        // starved D3D12 host submission (+7 ms preparing) on 8-core laptops. Keep wake boost on via placement.rs.
+        Err(_) => Mode::Off,
         Ok("") | Ok("0") | Ok("off") => Mode::Off,
         Ok("report") => Mode::Report,
         Ok("verify") => Mode::Verify,
