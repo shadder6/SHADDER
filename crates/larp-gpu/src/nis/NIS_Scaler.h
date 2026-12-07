@@ -1000,20 +1000,6 @@ void NVSharpen(NVU2 blockIdx, NVU threadIdx)
             NVF4 op = NVTEX_SAMPLE(in_texture, samplerLinearClamp, coord);
 #endif
 #if NIS_HDR_MODE == NIS_HDR_MODE_LINEAR
-            // Shadder v6.8: scrub NaN/Inf and DLSS negative-lobe chroma ringing
-            // (neon green/red outlines on dusk/night water shorelines, docks & wires)
-            // before tone-mapping, while leaving all physically valid colors untouched.
-            if (any(isnan(op.xyz)) || any(isinf(op.xyz))) {
-                op.xyz = NVF3(0.0f, 0.0f, 0.0f);
-            }
-            const NVF minC = min(op.x, min(op.y, op.z));
-            if (minC < 0.0f) {
-                const NVF3 posC = max(op.xyz, NVF3(0.0f, 0.0f, 0.0f));
-                const NVF maxC = max(posC.x, max(posC.y, posC.z));
-                const NVF luma = dot(posC, NVF3(0.2126f, 0.7152f, 0.0722f));
-                const NVF negW = saturate((-minC) / (maxC + 1e-4f));
-                op.xyz = lerp(posC, NVF3(luma, luma, luma), negW);
-            }
             const NVF kEps = 1e-4f * kHDRCompressionFactor * kHDRCompressionFactor;
             NVF newY = p[2][2] + usmY;
             newY = max(newY, 0.0f);

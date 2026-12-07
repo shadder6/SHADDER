@@ -343,6 +343,7 @@ fn every_rebound_stride_table_lives_until_the_list_is_released() {
 /// What one title list has set, and what its host list was last given.
 #[derive(Default)]
 pub(crate) struct State {
+    hud_radar_group: u8,
     pipeline: usize,
     /// View heap, sampler heap.
     heaps: [usize; 2],
@@ -446,10 +447,7 @@ pub(crate) struct State {
     /// its array (`crate::tablefill`): a persistent table is bound again
     /// at whatever slot with no fill, and its list stands while nothing
     /// wrote into it.
-    persistent: crate::host::FastMap<u32, Box<Built>>,
-    /// Recycled [`Built`] allocations from drained `persistent` entries, capped at
-    /// [`BUILT_POOL_MOST`] so idle lists do not accumulate unbounded memory.
-    built_pool: Vec<Box<Built>>,
+    persistent: Vec<Box<Built>>,
     /// What stands in a list's place while [`State::stand`] has it: a list
     /// is taken out and put back by its pointer, at every bind of a table.
     lent: Option<Box<Built>>,
@@ -828,13 +826,7 @@ impl State {
         // The lists name the slots given back: built again at their next
         // bind (the tables stay described).
         self.table_slots.iter_mut().flatten().for_each(|s| s.built.made = false);
-        for (_, mut b) in self.persistent.drain() {
-            b.reuse();
-            if self.built_pool.len() < BUILT_POOL_MOST {
-                self.built_pool.push(b);
-            }
-        }
-        crate::host::Reuse::reuse(&mut self.persistent);
+        self.persistent.iter_mut().for_each(|b| b.made = false);
         self.singles.1.clear();
         self.list_views.clear();
         self.tables_gone = true;
@@ -1001,43 +993,11 @@ struct SlotTable {
     built: Box<Built>,
 }
 
-/// Max capacity kept per vector inside a [`Built`] across list resets.
-const BUILT_KEEP_BYTES: usize = 4 << 10;
-/// Max recycled [`Built`] boxes kept per idle [`State`].
-const BUILT_POOL_MOST: usize = 8;
-
-fn reuse_built_vec<T>(v: &mut Vec<T>) {
-    if v.capacity().saturating_mul(std::mem::size_of::<T>()) > BUILT_KEEP_BYTES {
-        *v = Vec::new();
-    } else {
-        v.clear();
-    }
-}
-
-impl Built {
-    /// Empties the built list and drops oversized per-vector capacities so
-    /// idle command lists do not retain megabytes of descriptor-table scratch.
-    fn reuse(&mut self) {
-        self.made = false;
-        self.prior = false;
-        self.owed = 0;
-        reuse_built_vec(&mut self.entries);
-        reuse_built_vec(&mut self.owing);
-        reuse_built_vec(&mut self.at);
-        reuse_built_vec(&mut self.words);
-        reuse_built_vec(&mut self.bytes);
-        reuse_built_vec(&mut self.records);
-        reuse_built_vec(&mut self.before);
-        reuse_built_vec(&mut self.before_bytes);
-        reuse_built_vec(&mut self.found);
-    }
-}
-
 impl SlotTable {
     fn forget(&mut self) {
         self.table = 0;
         self.described = Described::None;
-        self.built.reuse();
+        self.built.made = false;
     }
 }
 
@@ -2055,6 +2015,7 @@ impl State {
     pub(crate) fn clear(&mut self) {
         use crate::host::Reuse;
         let State {
+            hud_radar_group,
             pipeline,
             heaps,
             graphics,
@@ -2097,8 +2058,7 @@ impl State {
             root_uav_slots,
             table_slots,
             persistent,
-            built_pool,
-            lent,
+            lent: _,
             singles,
             list_views,
             tables_gone,
@@ -2113,6 +2073,7 @@ impl State {
         for &(heap, first, n) in dynamic.iter() {
             crate::descriptor::release_dynamic(heap, first, n);
         }
+        *hud_radar_group = 0;
         *pipeline = 0;
         *heaps = [0; 2];
         graphics.reuse();
@@ -2154,18 +2115,9 @@ impl State {
         live.end();
         seen.clear();
         root_uav_slots.reuse();
-        // (Kept with bounded vectors' room: a list reset forgets them.)
+        // (Kept with their vectors' room: a list reset forgets them.)
         table_slots.iter_mut().flatten().for_each(SlotTable::forget);
-        for (_, mut b) in persistent.drain() {
-            b.reuse();
-            if built_pool.len() < BUILT_POOL_MOST {
-                built_pool.push(b);
-            }
-        }
-        persistent.reuse();
-        if let Some(b) = lent.as_mut() {
-            b.reuse();
-        }
+        persistent.iter_mut().for_each(|b| b.made = false);
         singles.0 = 0;
         singles.1.reuse();
         list_views.reuse();
@@ -3026,21 +2978,16 @@ impl State {
         // Heaps first: a root signature with directly indexed heaps must be
         // set after them.
         if self.host_heaps != self.heaps {
-            let mut heaps: [Option<ID3D12DescriptorHeap>; 2] = [None, None];
-            let mut n = 0usize;
-            for &h in &self.heaps {
-                if h != 0
-                    && let Some(host_heap) = crate::descriptor::heap(h as This).host()
-                {
-                    list.keep(&host_heap.heap);
-                    if n < heaps.len() {
-                        heaps[n] = Some(host_heap.heap.clone());
-                        n += 1;
-                    }
-                }
-            }
+            let heaps: Vec<Option<ID3D12DescriptorHeap>> = self
+                .heaps
+                .iter()
+                .filter(|&&h| h != 0)
+                .filter_map(|&h| crate::descriptor::heap(h as This).host())
+                .map(|h| Some(h.heap.clone()))
+                .collect();
+            heaps.iter().flatten().for_each(|h| list.keep(h));
             // SAFETY: an open list and shader-visible heaps.
-            unsafe { l.SetDescriptorHeaps(&heaps[..n]) };
+            unsafe { l.SetDescriptorHeaps(&heaps) };
             self.host_heaps = self.heaps;
             self.host_roots = [0; 2];
         }
@@ -3757,12 +3704,14 @@ impl State {
         // the garbage ended runs (the card stopped answering 14-90 frames
         // into the opening cutscene; with every frame it ran on). The pass
         // costs some 30 ms a frame this way.
+        // Only this frame's refreshes matter (`EVERY` is 1): the map starts
+        // over each frame, where it once kept every copy's number for the run.
         static WHOLE: std::sync::Mutex<Option<(u64, crate::host::FastMap<usize, u64>)>> = std::sync::Mutex::new(None);
-        let mut whole_guard = WHOLE.lock().unwrap_or_else(|e| e.into_inner());
-        let (whole_frame, whole) = whole_guard.get_or_insert_with(|| (frame, Default::default()));
-        if *whole_frame != frame {
+        let mut whole = WHOLE.lock().unwrap_or_else(|e| e.into_inner());
+        let (seen_frame, whole) = whole.get_or_insert_with(Default::default);
+        if *seen_frame != frame {
+            *seen_frame = frame;
             whole.clear();
-            *whole_frame = frame;
         }
         for (shadow, from, to) in &spans {
             if shadow.unwatched() {
@@ -5654,8 +5603,11 @@ impl State {
         match at {
             At::Slot(slot) => &mut self.table_slots[usize::from(compute)][usize::from(slot)].built,
             At::Persistent(i) => {
-                let pool = &mut self.built_pool;
-                self.persistent.entry(i).or_insert_with(|| pool.pop().unwrap_or_default())
+                let i = i as usize;
+                if self.persistent.len() <= i {
+                    self.persistent.resize_with(i + 1, Box::default);
+                }
+                &mut self.persistent[i]
             }
         }
     }
@@ -5664,7 +5616,7 @@ impl State {
     fn built_ref(&self, compute: bool, at: At) -> &Built {
         match at {
             At::Slot(slot) => &self.table_slots[usize::from(compute)][usize::from(slot)].built,
-            At::Persistent(i) => &self.persistent[&i],
+            At::Persistent(i) => &self.persistent[i as usize],
         }
     }
 
@@ -6148,8 +6100,12 @@ impl State {
     }
 
     /// With frame generation (`crate::hudless`), before a draw into one
-    /// colour target without depth: copies the colour target before the
-    /// title's interface composite so FSR FG gets a clean HUD-less frame.
+    /// colour target without depth: if the target is one the title
+    /// presents, the draw is told there, where the colour without the
+    /// interface is copied in front of the title's interface composite.
+    /// `triangle`: one triangle, one instance (the composite's shape).
+    /// Only copies and barriers are recorded; the target is moved back to
+    /// a render target by the draw's own preparation.
     fn before_shown_target(&self, list: &HostList, triangle: bool) {
         if self.depth != 0 {
             return;
@@ -6163,7 +6119,7 @@ impl State {
         if p.compute || p.mesh {
             return;
         }
-        crate::hudless::before_target_draw(list, target as This, p, triangle, &self.scissors);
+        crate::hudless::before_target_draw(list, target as This, p, triangle);
     }
 
     pub(crate) fn draw(
@@ -6209,11 +6165,21 @@ impl State {
             #[cfg(feature = "diagnostics")]
             let recorded =
                 self.record_before(list, false, || format!("draw {count}x{instances} from {from} instance {first_instance}"));
+            let hud = self.hud_viewport();
+            let frontend = hud.or_else(|| if count == 3 && instances == 1 { self.native_frontend_viewport() } else { None });
+            if let Some(viewport) = hud { self.set_hud_scissors(list, viewport); }
+            if let Some(viewport) = frontend {
+                viewports(list, &[viewport]);
+            }
             // SAFETY: an open list with everything set.
             unsafe {
                 list.list
                     .DrawInstanced(count, instances, from, first_instance)
             };
+            if hud.is_some() { scissors(list, &self.scissors); }
+            if frontend.is_some() {
+                viewports(list, &self.viewports);
+            }
             #[cfg(feature = "diagnostics")]
             crate::passrec::after(list, recorded);
             #[cfg(feature = "diagnostics")]
@@ -6254,6 +6220,111 @@ impl State {
     /// geometry stage rectangle pipelines get (`HostPipeline::rects`).
     fn completes_rects(&self) -> bool {
         crate::pipeline::host_pipeline(self.pipeline as This).is_some_and(|p| p.rects)
+    }
+
+    /// Draw the legacy frontend projection on its authored canvas (Darner / DexNom).
+    fn set_hud_scissors(&self, list: &HostList, viewport: D3D12_VIEWPORT) {
+        let rects: Vec<RECT> = self.scissors.iter().map(|r| RECT {
+            left: (viewport.TopLeftX + r.left as f32 * viewport.Width / 3840.0).floor() as i32,
+            right: (viewport.TopLeftX + r.right as f32 * viewport.Width / 3840.0).ceil() as i32,
+            top: (viewport.TopLeftY + r.top as f32 * viewport.Height / 2160.0).floor() as i32,
+            bottom: (viewport.TopLeftY + r.bottom as f32 * viewport.Height / 2160.0).ceil() as i32,
+        }).collect();
+        scissors(list, &rects);
+    }
+
+    fn hud_viewport(&mut self) -> Option<D3D12_VIEWPORT> {
+        if !crate::hud_layout::active() {
+            return None;
+        }
+        let &[target] = self.targets.as_slice() else { return None };
+        let resource = crate::resource::host_copy_made(target as This)?;
+        // SAFETY: the shared host copy remains live for this query.
+        let desc = unsafe { resource.texture.GetDesc() };
+        let [viewport] = self.viewports.as_slice() else { return None };
+        if (desc.Width, desc.Height, desc.Format.0) != (3840, 2160, 28)
+            || (viewport.TopLeftX, viewport.TopLeftY, viewport.Width, viewport.Height) != (0.0, 0.0, 3840.0, 2160.0)
+        {
+            return None;
+        }
+        let pipeline = crate::pipeline::host_pipeline(self.pipeline as This)?;
+        // A stencil quad begins the radar background group. Identify its
+        // geometry as well as its shader, since menus use the same shader.
+        if pipeline.stages.iter().any(|s| s.shader.hash == "2372f66e8b65736f") {
+            self.hud_radar_group = (|| {
+                let Root::Table(table) = self.roots_ref(false).first()? else { return None };
+                let View::Constant(address, 768) = crate::descriptor::view(*table)? else { return None };
+                let mut bytes = [0u8; 16];
+                if !crate::host::read_into(address as *const u8, &mut bytes) { return None; }
+                let x = f32::from_le_bytes(bytes[..4].try_into().ok()?);
+                let translation = f32::from_le_bytes(bytes[12..].try_into().ok()?);
+                Some((x - 0.3229167).abs() < 0.0001 && (translation + 0.97083336).abs() < 0.0001)
+            })().is_some_and(|matched| matched) as u8;
+        }
+        let minimap = (|| {
+            if !pipeline.stages.iter().any(|s| s.shader.hash == "67e814f3c3be6dac")
+                || !pipeline.stages.iter().any(|s| s.shader.hash == "46447d58f4954cd1")
+            {
+                return None;
+            }
+            let Root::Table(table) = self.roots_ref(false).first()? else { return None };
+            let View::Shader(source, _) = crate::descriptor::view(*table)? else { return None };
+            let source = crate::resource::host_copy_made(source as This)?;
+            // SAFETY: the shared host copy remains live for this query.
+            let source = unsafe { source.texture.GetDesc() };
+            // The isolated radar surface observed in the retail Series X capture.
+            Some((source.Width, source.Height, source.Format.0) == (994, 624, 87))
+        })().unwrap_or(false);
+        let radar_group = self.hud_radar_group != 0;
+        if minimap {
+            // The adjacent clock and mouse glyph are submitted after the
+            // radar texture, until the next stencil group starts.
+            self.hud_radar_group = 2;
+        }
+        crate::hud_layout::viewport(*viewport, minimap || radar_group)
+    }
+
+    fn native_frontend_viewport(&self) -> Option<D3D12_VIEWPORT> {
+        let &(width, height) = larp_core::NATIVE_OUTPUT.get()?;
+        if self.depth != 0 {
+            return None;
+        }
+        let [viewport] = self.viewports.as_slice() else {
+            return None;
+        };
+        if (viewport.TopLeftX, viewport.TopLeftY, viewport.Width, viewport.Height) != (0.0, 0.0, width as f32, height as f32) {
+            return None;
+        }
+        let pipeline = crate::pipeline::host_pipeline(self.pipeline as This)?;
+        if !pipeline.stages.iter().any(|stage| stage.shader.hash == "0602c2384acbb3b2")
+            || !pipeline.stages.iter().any(|stage| stage.shader.hash == "a78d088fa55aa495")
+        {
+            return None;
+        }
+        let Root::Table(table) = self.roots_ref(false).first()? else {
+            return None;
+        };
+        let View::Constant(address, 480) = crate::descriptor::view(table.checked_add(64)?)? else {
+            return None;
+        };
+        let mut matrix = [0u8; 64];
+        if !crate::host::read_into(address.checked_add(64)? as *const u8, &mut matrix) {
+            return None;
+        }
+        #[rustfmt::skip]
+        let legacy_projection: [f32; 16] = [
+            2.0 / 3840.0, 0.0, 0.0, 0.0,
+            0.0, -2.0 / 2160.0, 0.0, 0.0,
+            0.0, 0.0, -1.0, 0.0,
+            -1.0, 1.0, 0.0, 1.0,
+        ];
+        if !matrix.as_chunks::<4>().0.iter().zip(legacy_projection).all(|(word, expected)| f32::from_le_bytes(*word) == expected)
+        {
+            return None;
+        }
+        static FIRST: std::sync::Once = std::sync::Once::new();
+        FIRST.call_once(|| tracing::info!("the frontend's legacy 4K projection drawn on the 1440p target"));
+        Some(D3D12_VIEWPORT { Width: 3840.0, Height: 2160.0, ..*viewport })
     }
 
     /// Binds vertex buffers holding the rectangles of vertices `first..first
@@ -6361,14 +6432,14 @@ impl State {
         }
         #[cfg(feature = "diagnostics")]
         self.trace("indexed", indices, first);
-        if crate::hudless::wanted() {
-            self.before_shown_target(list, false);
-        }
         // Indexed rectangles are drawn by the rectangle geometry stage
         // alone (nothing expands them on the CPU).
         let lost = self.topology == RECTANGLES && !self.completes_rects();
         if lost {
             once!("rectangles: indexed ones not drawn");
+        }
+        if crate::hudless::wanted() {
+            self.before_shown_target(list, false);
         }
         let ran = !lost && self.prepare(list, true);
         if ran {
@@ -6384,11 +6455,20 @@ impl State {
             let recorded = self.record_before(list, false, || {
                 format!("indexed {indices}x{instances} from {first} base {base} instance {first_instance}")
             });
+            let hud = self.hud_viewport();
+            if let Some(viewport) = hud {
+                self.set_hud_scissors(list, viewport);
+                viewports(list, &[viewport]);
+            }
             // SAFETY: an open list with everything set.
             unsafe {
                 list.list
                     .DrawIndexedInstanced(indices, instances, first, base, first_instance)
             };
+            if hud.is_some() {
+                scissors(list, &self.scissors);
+                viewports(list, &self.viewports);
+            }
             #[cfg(feature = "diagnostics")]
             crate::passrec::after(list, recorded);
             #[cfg(feature = "diagnostics")]

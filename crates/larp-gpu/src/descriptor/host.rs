@@ -29,8 +29,6 @@ const NULL_KIND_CBV: u8 = 1;
 const NULL_KIND_BUF_SRV: u8 = 2;
 const NULL_KIND_BUF_UAV: u8 = 3;
 const NULL_KIND_DEFAULT_SRV: u8 = 4;
-const NULL_KIND_BUF_UAV_RAW: u8 = 5;
-const NULL_KIND_BUF_UAV_FLOAT: u8 = 6;
 
 fn null_kind_for(view: &View) -> u8 {
     let is_buffer = |r: &usize| crate::resource::buffer_bytes(*r as crate::object::This).is_some();
@@ -38,19 +36,9 @@ fn null_kind_for(view: &View) -> u8 {
         View::Constant(..) => NULL_KIND_CBV,
         View::Placed(false, resource, _) if resource[0] == 1 => NULL_KIND_BUF_SRV,
         View::Shader(r, desc) if is_buffer(r) || desc.is_some_and(|d| d[1] == 1) => NULL_KIND_BUF_SRV,
-        View::Placed(true, resource, _) if resource[0] == 1 => null_kind_buf_uav(view),
-        View::Unordered(r, _, desc) if is_buffer(r) || desc.is_some_and(|d| d[1] == 1) => null_kind_buf_uav(view),
+        View::Placed(true, resource, _) if resource[0] == 1 => NULL_KIND_BUF_UAV,
+        View::Unordered(r, _, desc) if is_buffer(r) || desc.is_some_and(|d| d[1] == 1) => NULL_KIND_BUF_UAV,
         _ => NULL_KIND_OTHER,
-    }
-}
-
-fn null_kind_buf_uav(view: &View) -> u8 {
-    if null_uav_buffer_raw(view) {
-        NULL_KIND_BUF_UAV_RAW
-    } else if matches!(unordered_format(view).and_then(channels), Some(Channels::Float)) {
-        NULL_KIND_BUF_UAV_FLOAT
-    } else {
-        NULL_KIND_BUF_UAV
     }
 }
 
@@ -309,15 +297,19 @@ pub(crate) fn probe_view_limit() {
         // this heap's slots (null slot 999,999); on a card that takes the
         // larger heap (AMD) they read other slots: black textures and RT
         // lighting (homie amd-test 88f695029). `LARP_VIEW_HEAP=uncapped`
-        // asks for the larger heap where the card takes it.
+        // asks for the larger heap where the card takes it and every
+        // replacement has its variant built for it (`heap-2097152`, iws322112
+        // 9c0d435c6); else the run keeps this heap.
         let uncapped = std::env::var("LARP_VIEW_HEAP").is_ok_and(|v| v.trim().eq_ignore_ascii_case("uncapped"));
-        let views = if uncapped && fits(UNCAPPED_VIEWS) {
+        let missing_wide_variants = if uncapped { crate::shader_replace::missing_wide_variants() } else { 0 };
+        let views = if uncapped && missing_wide_variants == 0 && fits(UNCAPPED_VIEWS) {
             UNCAPPED_VIEWS
         } else {
             PORTABLE_VIEWS
         };
         tracing::info!(
             views,
+            missing_wide_variants,
             "host view heaps: hold {views} views, view indices are clamped to the null slot at the end from the first \
              shader on"
         );
@@ -456,8 +448,11 @@ impl HostHeap {
             let size = null + 1;
             // The title's slots end where the translator was told.
             let end = title_end(size);
+            // Informational: the title's heap is larger than the slots it writes (the highest
+            // 331,559 in 290 diagnostics runs); a write past `end` is warned at the slot
+            // (`make_from`: "a title slot past its end").
             if count > end {
-                tracing::warn!(count, end, "host view heap: title slots past {end} read a null slot");
+                tracing::info!(count, end, "host view heap: title slots past {end} read a null slot");
             }
             let fitted = count.min(end);
             match make(size) {
@@ -1692,6 +1687,8 @@ impl HostHeap {
             }
             return None;
         }
+        // `LARP_BUFFER_AHEAD`: a draw's making, for its buffer fetches' account. Off: none.
+        let _drawing = if for_draw { crate::bufahead::drawing() } else { None };
         let stripe = &self.made_locks[(index as usize) & (MADE_STRIPES - 1)].0;
         #[cfg(not(feature = "diagnostics"))]
         let _made_guard = stripe.lock().unwrap_or_else(|e| e.into_inner());
@@ -1904,6 +1901,15 @@ impl HostHeap {
                 }
             }
             let later = !for_draw && (view.is_buffer() || waiting.is_some());
+            // `LARP_BUFFER_AHEAD`: a buffer view written and left for the
+            // draw: its range noted (`1`: its copy made by the worker).
+            if later
+                && view.is_buffer()
+                && crate::bufahead::on()
+                && let Some((address, len)) = ahead_range(&view)
+            {
+                crate::bufahead::written(address, len);
+            }
             self.made[index as usize].store(if later { 0 } else { key }, std::sync::atomic::Ordering::Relaxed);
             #[cfg(feature = "diagnostics")]
             let _making = for_draw.then(|| {
@@ -2632,7 +2638,10 @@ fn buffer_srv(
     desc: D3D12_SHADER_RESOURCE_VIEW_DESC,
     at: D3D12_CPU_DESCRIPTOR_HANDLE,
 ) -> Option<(Kept, u32)> {
-    let Some(shadow) = crate::shadow::found(address, len) else {
+    let ahead = crate::bufahead::fetch_begin();
+    let shadow = crate::shadow::found(address, len);
+    crate::bufahead::fetch_end(ahead, address, len, shadow.as_ref().map_or(0, |s| std::sync::Arc::as_ptr(&**s) as usize));
+    let Some(shadow) = shadow else {
         null_buffer(buffer_null::NO_COPY);
         return None;
     };
@@ -2796,15 +2805,19 @@ fn buffer_srv_on(
         let why = refusal(desc.Format, first, count, raw, unit, width);
         left_null(why, false, address, len, element, first);
         null_buffer(why);
-        once!(
-            format = desc.Format.0,
-            first,
-            count,
-            stride,
-            raw,
-            width,
-            "buffer view: the host would refuse it, left null"
-        );
+        // An empty view (the title's count 0) reads as a null one: not said, so the one warning
+        // is left for a real refusal (one empty UAV took it in every run, 2026-12).
+        if count > 0 {
+            once!(
+                format = desc.Format.0,
+                first,
+                count,
+                stride,
+                raw,
+                width,
+                "buffer view: the host would refuse it, left null"
+            );
+        }
         return None;
     }
     // The console has no component mapping; one the host does not know is the default's.
@@ -2843,7 +2856,10 @@ fn buffer_uav(
     at: D3D12_CPU_DESCRIPTOR_HANDLE,
 ) -> Option<(Kept, u32)> {
     use buffer_null as w;
-    let Some(shadow) = crate::shadow::found(address, len) else {
+    let ahead = crate::bufahead::fetch_begin();
+    let shadow = crate::shadow::found(address, len);
+    crate::bufahead::fetch_end(ahead, address, len, shadow.as_ref().map_or(0, |s| std::sync::Arc::as_ptr(&**s) as usize));
+    let Some(shadow) = shadow else {
         null_buffer(w::NO_COPY);
         return None;
     };
@@ -2909,15 +2925,19 @@ fn buffer_uav(
         let why = refusal(desc.Format, first, count, raw, unit, width);
         left_null(why, true, address, len, element, first);
         null_buffer(why);
-        once!(
-            format = desc.Format.0,
-            first,
-            count,
-            stride,
-            raw,
-            width,
-            "unordered buffer view: the host would refuse it, left null"
-        );
+        // An empty view (the title's count 0) reads as a null one: not said, so the one warning
+        // is left for a real refusal (one empty UAV took it in every run, 2026-12).
+        if count > 0 {
+            once!(
+                format = desc.Format.0,
+                first,
+                count,
+                stride,
+                raw,
+                width,
+                "unordered buffer view: the host would refuse it, left null"
+            );
+        }
         return None;
     }
     let host = host()?;
@@ -3196,12 +3216,38 @@ fn constant_bytes(size: u32) -> u32 {
 /// the title's view (`raw_window`; 0 for any other view), which the slot's
 /// entry in its heap's table of shifts must say ([`HostHeap::set_shift`]);
 /// or `None` if it cannot.
+/// `LARP_BUFFER_AHEAD`: the title buffer range [`make`] fetches the copy of
+/// for a buffer view (the same asks: a constant view's, a buffer object's
+/// bytes, a placed buffer view's extent).
+fn ahead_range(view: &View) -> Option<(u64, u64)> {
+    match view {
+        &View::Constant(address, size) => Some((address, u64::from(size))),
+        View::Shader(r, Some(_)) | View::Unordered(r, _, Some(_)) => {
+            let r = *r as crate::object::This;
+            if crate::resource::host_resource(r).is_some() {
+                return None;
+            }
+            crate::resource::buffer_bytes(r).map(|(data, len)| (data as u64, len))
+        }
+        View::Placed(_, resource, _) if resource[0] == 1 => buffer_extent(view),
+        _ => None,
+    }
+}
+
 pub(super) fn make(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE) -> Option<(Kept, u32)> {
     let host = host()?;
     let device = &host.device;
     match view {
         &View::Constant(address, size) => {
-            let shadow = crate::shadow::find(address, u64::from(size))?;
+            let ahead = crate::bufahead::fetch_begin();
+            let shadow = crate::shadow::find(address, u64::from(size));
+            crate::bufahead::fetch_end(
+                ahead,
+                address,
+                u64::from(size),
+                shadow.as_ref().map_or(0, |s| std::sync::Arc::as_ptr(s) as usize),
+            );
+            let shadow = shadow?;
             let gpu = shadow.gpu(address);
             if gpu % 256 != 0 {
                 once!(
@@ -3674,9 +3720,13 @@ pub(super) fn null_for(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE) {
         _ => return null_view(at),
     };
     let desc = if buffer {
-        null_uav_buffer_desc(view)
+        D3D12_UNORDERED_ACCESS_VIEW_DESC {
+            Format: DXGI_FORMAT_R32_UINT,
+            ViewDimension: D3D12_UAV_DIMENSION_BUFFER,
+            ..Default::default()
+        }
     } else {
-        null_uav_desc(dimension, unordered_format(view))
+        null_uav_desc(dimension)
     };
     // SAFETY: a slot of our heap; a null resource is allowed with a desc.
     unsafe {
@@ -3690,71 +3740,13 @@ pub(super) fn null_for(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE) {
     crate::shows::wrote(at, None, "null");
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Channels {
-    Float,
-    Unsigned,
-    Signed,
-}
-
-fn channels(format: u32) -> Option<Channels> {
-    Some(match crate::resource::pc_format(format) {
-        3 | 7 | 12 | 17 | 22 | 25 | 30 | 36 | 42 | 47 | 50 | 57 | 62 => Channels::Unsigned,
-        4 | 8 | 14 | 18 | 32 | 38 | 43 | 52 | 59 | 64 => Channels::Signed,
-        1..=65 | 67 | 85..=93 | 115..=117 => Channels::Float,
-        _ => return None,
-    })
-}
-
-fn unordered_format(view: &View) -> Option<u32> {
-    let format = match view {
-        View::Unordered(_, _, Some(desc)) => desc[0],
-        View::Placed(true, resource, desc) if desc[0] == 0 => resource[8],
-        View::Placed(true, _, desc) => desc[0],
-        _ => 0,
-    };
-    (format != 0).then_some(format)
-}
-
-fn null_uav_format(format: Option<u32>) -> DXGI_FORMAT {
-    match format.and_then(channels) {
-        Some(Channels::Float) => DXGI_FORMAT_R32_FLOAT,
-        _ => DXGI_FORMAT_R32_UINT,
-    }
-}
-
-/// Raw and structured buffer UAVs expect a raw null descriptor (`R32_TYPELESS` + `FLAG_RAW`);
-/// typed buffer UAVs expect float or uint matching the shader handle's channel class.
-fn null_uav_buffer_raw(view: &View) -> bool {
-    !matches!(view_elements(view), Some((0, false, format)) if format != 0)
-}
-
-fn null_uav_buffer_desc(view: &View) -> D3D12_UNORDERED_ACCESS_VIEW_DESC {
-    if null_uav_buffer_raw(view) {
-        D3D12_UNORDERED_ACCESS_VIEW_DESC {
-            Format: DXGI_FORMAT_R32_TYPELESS,
-            ViewDimension: D3D12_UAV_DIMENSION_BUFFER,
-            Anonymous: D3D12_UNORDERED_ACCESS_VIEW_DESC_0 {
-                Buffer: D3D12_BUFFER_UAV {
-                    NumElements: 1,
-                    Flags: D3D12_BUFFER_UAV_FLAG_RAW,
-                    ..Default::default()
-                },
-            },
-        }
-    } else {
-        D3D12_UNORDERED_ACCESS_VIEW_DESC {
-            Format: null_uav_format(unordered_format(view)),
-            ViewDimension: D3D12_UAV_DIMENSION_BUFFER,
-            ..Default::default()
-        }
-    }
-}
-
-/// A null texture UAV of the title's view dimension and channel class (float vs uint).
-fn null_uav_desc(dimension: Option<u32>, format: Option<u32>) -> D3D12_UNORDERED_ACCESS_VIEW_DESC {
+/// A null texture UAV of the title's view dimension (1D, 1D or 2D arrays,
+/// 3D), 2D if it names none: a 2D null view where the shader writes a 3D
+/// texture is a mismatch GPU-based validation reports (the world's wind
+/// field, CS_CopyWindFieldBeforeUpdateWithSmooth).
+fn null_uav_desc(dimension: Option<u32>) -> D3D12_UNORDERED_ACCESS_VIEW_DESC {
     let mut desc = D3D12_UNORDERED_ACCESS_VIEW_DESC {
-        Format: null_uav_format(format),
+        Format: DXGI_FORMAT_R32_UINT,
         ViewDimension: D3D12_UAV_DIMENSION_TEXTURE2D,
         ..Default::default()
     };

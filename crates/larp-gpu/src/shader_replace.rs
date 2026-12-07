@@ -147,6 +147,8 @@ struct File {
     heap: bool,
     /// Its `.interface` file, for a program that does not translate.
     interface: Option<Interface>,
+    /// Same program and interface compiled for the 2M-slot descriptor heap.
+    wide: Option<Box<File>>,
 }
 
 /// The usable files of the folder, or why the folder was not read.
@@ -190,7 +192,12 @@ static VARIANTS: OnceLock<HashMap<(String, &'static str), File>> = OnceLock::new
 fn file(hash: &str, stage: &str) -> Option<&'static File> {
     let key = (hash.to_owned(), STAGES.iter().find(|s| s.0 == stage)?.0);
     let variant = crate::posfetch::on().then(|| VARIANTS.get().and_then(|v| v.get(&key))).flatten();
-    variant.or_else(|| files().get(&key))
+    let file = variant.or_else(|| files().get(&key))?;
+    // The wide (2,097,152-view) heap takes the variant built for it, or none.
+    if larp_shader::emit::view_heap_limit() == (1 << 21) - 1 {
+        return file.wide.as_deref();
+    }
+    Some(file)
 }
 
 /// Reads the folder, once. Called at the start of `larp run` and
@@ -255,6 +262,14 @@ fn switched_off() -> bool {
 /// The usable files, read by [`open`] at the start.
 fn files() -> &'static HashMap<(String, &'static str), File> {
     FOLDER.get().and_then(|f| f.as_ref().ok()).expect("shader_replace::open succeeded at the start")
+}
+
+/// Active replacements that cannot be used with the wide descriptor heap
+/// (the 6.10 variants counted too while position fetch is on).
+pub(super) fn missing_wide_variants() -> usize {
+    let missing = |files: &HashMap<(String, &'static str), File>| files.values().filter(|f| f.wide.is_none()).count();
+    let folder = FOLDER.get().and_then(|folder| folder.as_ref().ok()).map_or(0, missing);
+    folder + if crate::posfetch::on() { VARIANTS.get().map_or(0, missing) } else { 0 }
 }
 
 /// The replacements' folder: `LARP_SHADER_REPLACE` when set (and not
@@ -350,6 +365,25 @@ fn read(dir: &Path) -> Result<HashMap<(String, &'static str), File>, String> {
         if let Err(why) = declared {
             refused += 1;
             tracing::warn!(file = %path.display(), "shader replacement interface refused: {why}");
+        }
+    }
+    // A wide variant inherits the portable file's interface and structure views.
+    // Only installed replacements qualify, so removing one also removes its variant.
+    for file in files.values_mut() {
+        let path = dir.join("heap-2097152").join(file.path.file_name().expect("loaded from the folder"));
+        if path.is_file() {
+            match load(&path) {
+                Ok((_, mut wide)) => {
+                    wide.views.clone_from(&file.views);
+                    wide.interface.clone_from(&file.interface);
+                    wide.heap = file.heap;
+                    file.wide = Some(Box::new(wide));
+                }
+                Err(why) => {
+                    refused += 1;
+                    tracing::warn!(file = %path.display(), "wide shader replacement refused: {why}");
+                }
+            }
         }
     }
     REFUSED.fetch_add(refused, Relaxed);
@@ -507,6 +541,7 @@ fn load(path: &Path) -> Result<((String, &'static str), File), String> {
         views: Vec::new(),
         heap: false,
         interface: None,
+        wide: None,
     };
     Ok(((hash, stage), file))
 }
@@ -664,11 +699,13 @@ pub(crate) fn nvidia_version(umd: u64) -> u32 {
     ((c % 10) * 10_000 + d) as u32
 }
 
-/// Whether the replacement of `CS_ShadowRenderTiledCascades` (`191ecaed66eea3b1`) is
-/// left out: by default on every card (`LARP_NVIDIA_SHADOW_REPLACE=1` keeps it) so
-/// the translated program runs, avoiding #180 16x16 blocky shadow tiles and hair
-/// bleaching, plus 616.x out-of-memory hangs.
-fn shadow_replacement_left_out(force: Option<&str>, _version: Option<u32>) -> bool {
+/// Whether the replacement of `CS_ShadowRenderTiledCascades` is left out: by default on every card
+/// (`LARP_NVIDIA_SHADOW_REPLACE=1` keeps it), so the translated program runs, as DILIH ran it (it had
+/// no replacements; 01c550ed6, 8f0a0c248: the tiled shadows and hair masks exact on 32-lane waves).
+/// With the replacement, soft shadows and RT local shadows above Low left 16 x 16 tile blocks
+/// (#180), whose edges first show in this program's output; on Low the hair has no shadow and is
+/// bleached in sun. 616.x drivers also run out of memory compiling it (gamingwithhomie/larp #249).
+fn shadow_replacement_left_out(force: Option<&str>) -> bool {
     force.map(str::trim) != Some("1")
 }
 
@@ -679,12 +716,12 @@ pub fn apply(hash: &str, stage: &str, host: &mut HostShader) -> Option<&'static 
     if hash == "191ecaed66eea3b1" && stage == "compute" {
         let version = crate::host::host().and_then(|h| h.nvidia_driver_version());
         let force = std::env::var("LARP_NVIDIA_SHADOW_REPLACE").ok();
-        if shadow_replacement_left_out(force.as_deref(), version) {
+        if shadow_replacement_left_out(force.as_deref()) {
             tracing::info!(
                 hash,
                 driver = ?version,
-                "shader replacement left out: the translation runs (avoids 16x16 blocky shadow \
-                 tiles and hair bleaching, #180; LARP_NVIDIA_SHADOW_REPLACE=1 keeps it)"
+                "shader replacement left out: the translation runs (16 x 16 shadow blocks above Low soft and local \
+                 shadows with the replacement, #180; LARP_NVIDIA_SHADOW_REPLACE=1 keeps it)"
             );
             return None;
         }
@@ -937,11 +974,9 @@ mod tests {
         let umd = |c: u64, d: u64| 32 << 48 | c << 16 | d;
         assert_eq!(nvidia_version(umd(16, 1664)), 61664);
         assert_eq!(nvidia_version(umd(16, 1742)), 61742);
-        assert!(shadow_replacement_left_out(None, Some(61656)));
-        assert!(shadow_replacement_left_out(None, Some(62147)));
-        assert!(shadow_replacement_left_out(None, None));
-        assert!(!shadow_replacement_left_out(Some("1"), Some(61664)));
-        assert!(!shadow_replacement_left_out(Some(" 1 "), Some(62147)));
-        assert!(shadow_replacement_left_out(Some(" 0"), None));
+        assert!(shadow_replacement_left_out(None));
+        assert!(shadow_replacement_left_out(Some(" 0")));
+        assert!(!shadow_replacement_left_out(Some("1")));
+        assert!(!shadow_replacement_left_out(Some(" 1 ")));
     }
 }

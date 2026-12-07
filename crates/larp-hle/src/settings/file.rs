@@ -37,7 +37,6 @@ pub(super) fn section(page: Page) -> &'static str {
 
 impl File {
     pub(super) fn parse(text: &str) -> File {
-        let text = text.trim_start_matches('\u{FEFF}');
         File {
             lines: text.lines().map(str::to_owned).collect(),
         }

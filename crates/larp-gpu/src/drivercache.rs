@@ -27,7 +27,10 @@
 //! `LARP_DRIVER_CACHE_TRIM`: seconds between looks, 0 for none (default
 //! [`DEFAULT_EVERY`]).
 //!
-//! The looks go on for the whole session, not the first [`LOOKS`] only: the
+//! Since 1.2.2 the looks stop after the first [`LOOKS`] (as in 1.1), unless the
+//! memory line or the pressure re-trim is on: each look walks the address space,
+//! and a look every minute all session hung the game for seconds (1.2). In 1.2 the
+//! looks went on for the whole session, not the first [`LOOKS`] only: the
 //! driver maps another of its files when it first compiles a pipeline with
 //! no blob, which can be half an hour in (N12-long: at 22 minutes, a few
 //! pipelines made without their blob, and the working set grew 1.8 GB in
@@ -47,9 +50,8 @@ const DEFAULT_EVERY: u64 = 60;
 /// Looks after which a view found new is said to be mapped late.
 const LOOKS: u32 = 5;
 /// Available memory under which views are taken out again, in MB.
-/// Shadder v6.7 (from dilih 1.2.2): 0 by default (opt-in via
-/// LARP_DRIVER_CACHE_PRESSURE_MB) because periodic re-trimming every 60s
-/// caused multi-second driver page-in hangs on 16 GB laptops.
+// 0 = off by default: in 1.2 (3072) the re-trim each minute under memory pressure
+// made the driver page its cache back in, hanging the game for seconds.
 const DEFAULT_LOW_MB: u64 = 0;
 const PIECE: usize = 64 << 20;
 
@@ -91,7 +93,9 @@ pub(crate) fn second() {
             tracing::info!(
                 "driver shader cache: left in the working set (LARP_DRIVER_CACHE_TRIM=0)"
             );
-            return;
+            if !crate::memline::on() {
+                return;
+            }
         }
         let _ = std::thread::Builder::new()
             .name("larp driver cache trim".into())
@@ -101,12 +105,15 @@ pub(crate) fn second() {
 
 fn run(every: u64) {
     let low_mb = low_mb();
+    let line = crate::memline::on();
+    let mut last: crate::memline::Figures = Default::default();
     let mut done = Vec::new();
     let mut looks = 0u32;
     loop {
-        std::thread::sleep(Duration::from_secs(every));
+        std::thread::sleep(Duration::from_secs(if every == 0 { 60 } else { every }));
         looks = looks.saturating_add(1);
-        let found = find();
+        let found = if every == 0 { Vec::new() } else { find() };
+        let cache_mb = found.iter().map(|v| v.1 as u64).sum::<u64>() >> 20;
         let views = fresh(found.clone(), &done);
         let available = crate::host::available_physical_ram().unwrap_or(u64::MAX);
         let (views, again) = if views.is_empty() && short_of_memory(available, low_mb) {
@@ -142,7 +149,14 @@ fn run(every: u64) {
                 );
             }
         }
-        if looks >= LOOKS && low_mb == 0 {
+        if line {
+            crate::memline::line(&mut last, cache_mb);
+        }
+        // Each look walks the address space (`find`) while the title maps and
+        // unmaps memory: in 1.2, looking every minute all session hung the game
+        // for seconds each minute. As in 1.1, look only during the first LOOKS,
+        // unless the memory line or the pressure re-trim was asked for.
+        if looks >= LOOKS && !line && low_mb == 0 {
             break;
         }
     }

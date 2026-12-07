@@ -16,6 +16,11 @@
 //! (native D3D12 refuses a container without one outside developer mode);
 //! `-Qstrip_reflect` drops the reflection part, which no runtime reads.
 //!
+//! A compute source that declares no wave size is compiled with `[WaveSize(32)]`
+//! (`pin_wave32`): the replacements were made and tested in NVIDIA's 32-lane
+//! waves, which an AMD card (waves of 32 or 64) then runs too. The source
+//! itself is not changed. A source compiles again when this script changes.
+//!
 //! With `LARP_SHADERS_610_DIR` set, the sources under its `replace\` (the 6.10 variants that
 //! read hit triangles' positions from the structure, `cargo xtask posfetch610`) are compiled
 //! the same way at `*_6_10` into `target/shader-replace-610/`, by the preview dxc that `DXC_610`
@@ -122,13 +127,58 @@ fn dxc() -> PathBuf {
     "dxc".into()
 }
 
+/// A compute source with `[WaveSize(32)]` put before its `[numthreads(...)]`, where it declares
+/// no wave size of its own; `None` where it does, or where it has no one `[numthreads]` line to
+/// put it before. The replacements were made and tested on NVIDIA, whose waves are all 32
+/// lanes; an AMD card would otherwise be free to run them in waves of 64. The pin goes on the
+/// same line, after a `#line` naming the source, so dxc's messages keep its lines.
+fn pin_wave32(source: &str, from: &Path) -> Option<String> {
+    let attribute = |l: &str, name: &str| l.trim_start().starts_with(name);
+    if source.lines().any(|l| attribute(l, "[WaveSize")) {
+        return None;
+    }
+    let mut at = source.lines().enumerate().filter(|(_, l)| attribute(l, "[numthreads")).map(|(i, _)| i);
+    let (Some(line), None) = (at.next(), at.next()) else {
+        return None;
+    };
+    let name = from.display().to_string().replace('\\', "/");
+    let mut pinned = format!("#line 1 \"{name}\"\n");
+    for (i, l) in source.lines().enumerate() {
+        if i == line {
+            pinned.push_str("[WaveSize(32)] ");
+        }
+        pinned.push_str(l);
+        pinned.push('\n');
+    }
+    Some(pinned)
+}
+
 /// One file compiled; written beside the output and renamed, so a reader
-/// never sees half a file, and on failure the old output stays.
-fn compile(dxc: &Path, from: &Path, to: &Path, profile: &str) -> Result<(), String> {
+/// never sees half a file, and on failure the old output stays. A compute
+/// source without a wave size of its own is compiled pinned to waves of 32
+/// ([`pin_wave32`]), from a copy under `OUT_DIR`; the source is left as it is.
+fn compile(dxc: &Path, from: &Path, to: &Path, profile: &str, heap_size: Option<u32>) -> Result<(), String> {
     let part = to.with_extension("dxil.part");
-    let run = Command::new(dxc)
-        .args(["-nologo", "-T", profile, "-E", "main", "-HV", "2021", "-O3", "-Qstrip_reflect"])
-        .arg(from)
+    let mut source = from.to_path_buf();
+    if profile.starts_with("cs_") {
+        let text = std::fs::read_to_string(from).map_err(|e| format!("{}: {e}", from.display()))?;
+        if let Some(pinned) = pin_wave32(&text, from) {
+            let out = PathBuf::from(std::env::var_os("OUT_DIR").ok_or("OUT_DIR is not set")?);
+            source = out.join(from.file_name().ok_or_else(|| format!("{}: no file name", from.display()))?);
+            std::fs::write(&source, pinned).map_err(|e| format!("{}: {e}", source.display()))?;
+        }
+    }
+    // (`-I` the source's folder: the pinned copy's `#include "..."` still find what is beside it)
+    let folder = from.parent().unwrap_or(Path::new("."));
+    let mut command = Command::new(dxc);
+    command.args(["-nologo", "-T", profile, "-E", "main", "-HV", "2021", "-O3", "-Qstrip_reflect"]).arg("-I").arg(folder);
+    if let Some(size) = heap_size {
+        // No -validator-version pin: dxc 1.8 (the current Windows SDK) rejects
+        // 1.9, and the DXIL it emits is what every existing replacement uses.
+        command.arg(format!("-DLARP_VIEW_HEAP_SIZE={size}u"));
+    }
+    let run = command
+        .arg(&source)
         .arg("-Fo")
         .arg(&part)
         .output()
@@ -155,6 +205,8 @@ fn replacements(shaders: &Path, out: &Path, model: &str, dxc: fn() -> PathBuf) {
     std::fs::create_dir_all(out).unwrap_or_else(|e| panic!("{}: {e}", out.display()));
     let mut include = None;
     newest_include(shaders, &mut include);
+    // (this script counts as an include: how a source is compiled changing makes it again)
+    include = include.max(modified(&Path::new(env!("CARGO_MANIFEST_DIR")).join("build.rs")));
     let mut compiler: Option<PathBuf> = None;
     let mut failed: Vec<String> = Vec::new();
     for path in &files {
@@ -180,12 +232,20 @@ fn replacements(shaders: &Path, out: &Path, model: &str, dxc: fn() -> PathBuf) {
             }
             continue;
         }
-        let to = out.join(format!("{name}.dxil"));
-        if modified(&to).is_some_and(|made| Some(made) >= from && Some(made) >= include) {
-            continue;
-        }
-        if let Err(e) = compile(compiler.get_or_insert_with(dxc), path, &to, &profile) {
-            failed.push(e);
+        let source = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let uses_layout = source.lines().any(|line| line.trim() == "#include \"view_heap_layout.hlsli\"");
+        for (dir, wide) in [(out.to_path_buf(), false), (out.join("heap-2097152"), true)] {
+            if wide && !uses_layout {
+                continue;
+            }
+            std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
+            let to = dir.join(format!("{name}.dxil"));
+            if modified(&to).is_some_and(|made| Some(made) >= from && Some(made) >= include) {
+                continue;
+            }
+            if let Err(e) = compile(compiler.get_or_insert_with(dxc), path, &to, &profile, uses_layout.then_some(if wide { 2_097_152 } else { 1_000_000 })) {
+                failed.push(e);
+            }
         }
     }
     assert!(failed.is_empty(), "replacement shaders:\n{}", failed.join("\n"));

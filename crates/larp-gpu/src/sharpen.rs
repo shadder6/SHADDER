@@ -291,8 +291,8 @@ Texture2D<float4> input : register(t0);
 RWTexture2D<float4> output : register(u0);
 float3 cas_read(int2 p) { return input.Load(int3(clamp(p, int2(0, 0), int2(last)), 0)).rgb; }
 #if CAS_HDR
-// The tone mapped proxy x / (1 + x), undone by y / (1 - y).
-// Shadder v6.8: scrub NaN/Inf and DLSS negative-lobe chroma ringing before CAS.
+// The tone mapped proxy x / (1 + x), undone by y / (1 - y), with linear-HDR
+// NaN/Inf and negative-lobe ChromaScrub to eliminate neon green/red edges.
 AF3 CasLoad(ASU2 p) {
     AF3 raw = cas_read(p);
     if (any(isnan(raw)) || any(isinf(raw))) return AF3(0.0, 0.0, 0.0);
@@ -630,6 +630,7 @@ pub fn status() -> String {
         }
         crate::dlss::DLSS | crate::dlss::DLSS_RR => format!("{name} on DLSS's picture."),
         crate::dlss::FSR => "FSR's own sharpening (RCAS).".to_owned(),
+        crate::dlss::DITTO => "DittoSR sharpens by its own dittosr.ini (sharpness).".to_owned(),
         _ => "The title's own upscaler is not sharpened.".to_owned(),
     }
 }

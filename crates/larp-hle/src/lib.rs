@@ -11,14 +11,38 @@
 //! Resolution order for every import: an implementation in [`modules`],
 //! then the host if [`HostPolicy`] allows that DLL, then `Missing`.
 
+/// Asserts a struct's size and field offsets against the Xbox console ABI.
+#[cfg(test)]
+macro_rules! assert_layout {
+    ($t:ty, $size:expr, { $($field:ident: $offset:expr),* $(,)? }) => {{
+        assert_eq!(::core::mem::size_of::<$t>(), $size, "size of {}", stringify!($t));
+        $(
+            assert_eq!(
+                ::core::mem::offset_of!($t, $field),
+                $offset,
+                "{}.{}",
+                stringify!($t),
+                stringify!($field)
+            );
+        )*
+    }};
+}
+
+pub mod firstperson;
 mod host;
+/// Panic catch around our part of a hook (cnf-extras; used by `recguard`).
+pub mod hookguard;
 pub mod modules;
 pub mod mouselook;
 mod registry;
 pub mod rainrange;
+/// `LARP_RECSET_GUARD=report|1` (cnf-extras): the record-set 16-bit overflow guard.
+pub mod recguard;
 pub mod runtime;
 pub mod settings;
+/// `LARP_FEED_ON_STALL=report|1` (cnf-extras): the title's watchdog fed while a wait of ours is open.
 pub mod stallfeed;
+pub mod vehicle;
 
 pub use host::HostPolicy;
 pub use registry::{HleExport, HleModule, registry};

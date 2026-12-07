@@ -33,6 +33,9 @@ mod sparse;
 pub mod cardmem;
 mod hostmem;
 mod drivercache;
+mod memline;
+#[cfg(not(feature = "diagnostics"))]
+mod heapcount;
 mod poolheap;
 pub mod heapfeed;
 /// What ends the host's render passes, counted.
@@ -58,8 +61,6 @@ mod rrdecode;
 pub mod ffx;
 pub mod fsr;
 mod fsrfg;
-mod mvfg;
-pub(crate) mod hudless;
 pub mod capture;
 pub mod console;
 pub mod cpus;
@@ -80,24 +81,36 @@ pub mod fence;
 pub mod frame;
 mod finals;
 pub mod cardzones;
+// cnf-extras (GPL-3.0-or-later): `LARP_COPY_SLABS=0|report|verify|1` (on by default),
+// `LARP_ONE_MAKER=0|report|1` (on by default) (small host copies from standing heaps; one maker
+// per new copy), `LARP_BUFFER_AHEAD=report|1` (buffer host copies made by a
+// worker at the title's view write), and the thread roles they count by.
+mod copyslab;
+mod bufahead;
+mod hoststall;
 mod fillclose;
 mod formatviews;
 mod halves;
 pub mod hdr;
 mod host;
+pub(crate) mod hudless;
+mod mvfg;
 mod hostcaps;
+pub mod nvapi;
 mod indirect;
 pub mod list;
 #[cfg(feature = "diagnostics")]
 mod loopreport;
 pub mod object;
 pub mod overlay;
+mod output_mode;
 pub mod pipeline;
 mod primitive;
 pub mod query;
 pub mod queue;
 mod queues;
 pub mod reflex;
+pub mod skodar;
 pub mod streamline;
 pub mod vendor;
 pub mod regions;
@@ -140,9 +153,10 @@ pub mod wcdemand;
 #[cfg(feature = "diagnostics")]
 mod writers;
 
-pub use host::{alt_enter, on_every_report, on_failure, on_frame_thread, on_report, on_window_input, window_input};
-pub use hostmem::title_wc_heap;
 pub use stall::our_wait_open;
+pub use host::{alt_enter, on_every_report, on_failure, on_frame_thread, on_report, on_window_input, window_input};
+pub use output_mode::set_present_size;
+pub use hostmem::title_wc_heap;
 pub use titleviews::title_memory_view;
 /// For the runtime's changes of mapping (`larp-hle` xmem): `f`, a call
 /// that maps (`unmap` false) or takes away (true) a view of title memory,
@@ -215,3 +229,5 @@ pub use watch::{
 pub(crate) fn switch_on(name: &str) -> bool {
     std::env::var(name).map_or(true, |v| v.trim() != "0")
 }
+
+pub mod hud_layout;

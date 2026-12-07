@@ -208,23 +208,22 @@ impl Look {
     }
 }
 
-// Shadder v6.0 Neon Dark Obsidian + Pink/Cyan Palette
-const BACKGROUND: [u8; 3] = [12, 10, 22];
-const BORDER: [u8; 3] = [92, 42, 118];
-const TITLE_BAND: [u8; 3] = [24, 15, 40];
-const SELECTED_BAND: [u8; 3] = [56, 22, 68];
-const RULE: [u8; 3] = [44, 30, 64];
-const MARK: [u8; 3] = [236, 72, 153];
+const BACKGROUND: [u8; 3] = [16, 18, 24];
+const BORDER: [u8; 3] = [58, 74, 102];
+const TITLE_BAND: [u8; 3] = [26, 32, 46];
+const SELECTED_BAND: [u8; 3] = [36, 54, 86];
+const RULE: [u8; 3] = [46, 54, 70];
+const MARK: [u8; 3] = [238, 241, 246];
 
 fn tone(tone: Tone) -> [u8; 3] {
     match tone {
-        Tone::Heading => [248, 245, 255],
-        Tone::Text => [226, 222, 240],
-        Tone::Dim => [138, 132, 164],
-        Tone::Value => [103, 232, 249],
-        Tone::Fixed => [244, 114, 182],
-        Tone::Now => [94, 234, 178],
-        Tone::Later => [232, 180, 112],
+        Tone::Heading => [238, 241, 246],
+        Tone::Text => [214, 220, 230],
+        Tone::Dim => [128, 138, 152],
+        Tone::Value => [146, 210, 255],
+        Tone::Fixed => [228, 182, 100],
+        Tone::Now => [132, 204, 148],
+        Tone::Later => [212, 170, 112],
         Tone::Rgb(colour) => colour,
     }
 }
@@ -295,8 +294,6 @@ fn raster(panel: &Panel, look: Look) -> Picture {
         fill(0, height - one, width, height, BORDER);
         fill(0, 0, one, height, BORDER);
         fill(width - one, 0, width, height, BORDER);
-        // Shadder neon-pink top accent bar
-        fill(one, one, width - one, one + px(2).max(1), MARK);
     }
     let mut y = top(panel, &look);
     // Text, drawn once the bands are down: column, top before scaling, the
@@ -307,10 +304,7 @@ fn raster(panel: &Panel, look: Look) -> Picture {
         let (y0, y1) = (px(y), px(y + rh));
         match &row.band {
             Band::Title => fill(one, y0, width - one, y1, TITLE_BAND),
-            Band::Selected => {
-                fill(px(look.margin / 2), y0, width - px(look.margin / 2), y1, SELECTED_BAND);
-                fill(px(look.margin / 2), y0, px(look.margin / 2) + px(3).max(2), y1, MARK);
-            }
+            Band::Selected => fill(px(look.margin / 2), y0, width - px(look.margin / 2), y1, SELECTED_BAND),
             Band::Rule => {
                 let line = px(y + rh / 2);
                 fill(px(look.margin), line, width - px(look.margin), line + one, RULE);
@@ -447,12 +441,37 @@ fn half(v: f32) -> u16 {
 /// Writes `picture` into `to`, rows `pitch` bytes apart, as `texel`s.
 /// The colours are display values: stored as they are in the eight- and
 /// ten-bit formats (which the title's frame fills with display values),
-/// made linear for the float one.
+/// made linear for the float one, and PQ at paper white in ten bits on an
+/// HDR10 output.
 ///
 /// # Safety
 /// `to` must be writable for `pitch * picture.height` bytes, and `pitch`
 /// at least `picture.width * texel.bytes()`.
 pub(crate) unsafe fn encode(picture: &Picture, texel: Texel, to: *mut u8, pitch: usize) {
+    // A ten-bit back buffer in HDR10 holds PQ: the panel at paper white, not at 10,000 nits.
+    let pq = (texel == Texel::Rgb10a2 && crate::hdr::hdr_active()).then(crate::hdr::paper_white);
+    // SAFETY: caller upholds `to` and `pitch` bounds.
+    unsafe { encode_with_pq(picture, texel, pq, to, pitch) };
+}
+
+/// [`encode`] with explicit HDR10 PQ paper white (`Some(nits)` for `Rgb10a2` on HDR10).
+///
+/// # Safety
+/// Same as [`encode`].
+unsafe fn encode_with_pq(picture: &Picture, texel: Texel, pq: Option<f32>, to: *mut u8, pitch: usize) {
+    // Cache [r, g, b] -> PQ word so panel redraws (a few dozen unique colours across
+    // hundreds of thousands of pixels at 4K) avoid millions of `f64::powf` calls on the
+    // present thread while holding `dlssfg::PRESENTING`.
+    let mut pq_cache = if pq.is_some() {
+        std::collections::HashMap::with_capacity(256)
+    } else {
+        std::collections::HashMap::new()
+    };
+    let mut last_rgb = [0u8; 3];
+    let mut last_pq = pq.map_or(0, |white| crate::hdr::pq_word(last_rgb, white));
+    if pq.is_some() {
+        pq_cache.insert(last_rgb, last_pq);
+    }
     let linear = |v: u8| {
         let c = f32::from(v) / 255.0;
         if c <= 0.04045 {
@@ -461,6 +480,9 @@ pub(crate) unsafe fn encode(picture: &Picture, texel: Texel, to: *mut u8, pitch:
             ((c + 0.055) / 1.055).powf(2.4)
         }
     };
+    let linear_half = (texel == Texel::Rgba16f)
+        .then(|| std::array::from_fn::<u16, 256, _>(|v| half(linear(v as u8))));
+    let half_one = half(1.0);
     for y in 0..picture.height as usize {
         let row = &picture.pixels[y * picture.width as usize..(y + 1) * picture.width as usize];
         // SAFETY: inside the caller's rows.
@@ -479,11 +501,32 @@ pub(crate) unsafe fn encode(picture: &Picture, texel: Texel, to: *mut u8, pitch:
                         .write_unaligned([b, g, r, 255]),
                     Texel::Rgb10a2 => {
                         let ten = |v: u8| u32::from(v) * 1023 / 255;
-                        let v = ten(r) | ten(g) << 10 | ten(b) << 20 | 3 << 30;
+                        let v = match pq {
+                            Some(white) => {
+                                let rgb = [r, g, b];
+                                if rgb == last_rgb {
+                                    last_pq
+                                } else {
+                                    let w = *pq_cache
+                                        .entry(rgb)
+                                        .or_insert_with(|| crate::hdr::pq_word(rgb, white));
+                                    last_rgb = rgb;
+                                    last_pq = w;
+                                    w
+                                }
+                            }
+                            None => ten(r) | ten(g) << 10 | ten(b) << 20 | 3 << 30,
+                        };
                         out.add(4 * x).cast::<u32>().write_unaligned(v);
                     }
                     Texel::Rgba16f => {
-                        let v = [half(linear(r)), half(linear(g)), half(linear(b)), half(1.0)];
+                        let lut = linear_half.as_ref().unwrap();
+                        let v = [
+                            lut[usize::from(r)],
+                            lut[usize::from(g)],
+                            lut[usize::from(b)],
+                            half_one,
+                        ];
                         out.add(8 * x).cast::<[u16; 4]>().write_unaligned(v);
                     }
                 }
@@ -496,7 +539,7 @@ pub(crate) unsafe fn encode(picture: &Picture, texel: Texel, to: *mut u8, pitch:
 /// was drawn with (`look_of` gives it, or none if the panel does not fit),
 /// unless it is the one numbered `drawn`. Drawn outside the place's lock,
 /// which [`show`] takes.
-fn picture(place: Place, drawn: u64, look_of: impl FnOnce(&Panel) -> Option<Look>) -> Option<(u64, Picture, Look)> {
+fn picture(place: Place, drawn: u64, draw: impl FnOnce(&Panel) -> Option<(Picture, u32)>) -> Option<(u64, Picture, u32)> {
     let (number, panel) = {
         let panel = SLOTS[place as usize].panel.lock().unwrap_or_else(|e| e.into_inner());
         let (number, panel) = panel.as_ref()?;
@@ -505,8 +548,76 @@ fn picture(place: Place, drawn: u64, look_of: impl FnOnce(&Panel) -> Option<Look
         }
         (*number, panel.clone())
     };
-    let look = look_of(&panel)?;
-    Some((number, raster(&panel, look), look))
+    let (picture, inset) = draw(&panel)?;
+    Some((number, picture, inset))
+}
+
+/// `picture` made `fx` as wide and `fy` as high, each pixel the mean of what it covers:
+/// the window stretches the swap chain's buffer to another shape (a monitor wider than
+/// 16:9), and the title's picture is drawn narrower to make up for it
+/// (`planes::aspect_viewport`); so is a panel, or the window would stretch it.
+fn squeeze(picture: Picture, fx: f32, fy: f32) -> Picture {
+    let (w, h) = (picture.width as usize, picture.height as usize);
+    let nw = ((w as f32 * fx).round() as usize).clamp(1, w.max(1));
+    let nh = ((h as f32 * fy).round() as usize).clamp(1, h.max(1));
+    if nw == w && nh == h {
+        return picture;
+    }
+    // Each of `to` taking the mean of the `from` it covers, along one axis.
+    fn weights(from: usize, to: usize) -> Vec<Vec<(usize, f32)>> {
+        let step = from as f32 / to as f32;
+        (0..to)
+            .map(|i| {
+                let (a, b) = (i as f32 * step, (i + 1) as f32 * step);
+                (a.floor() as usize..(b.ceil() as usize).min(from))
+                    .map(|j| (j, ((j + 1) as f32).min(b) - (j as f32).max(a)))
+                    .filter(|&(_, wt)| wt > 0.0)
+                    .map(|(j, wt)| (j, wt / step))
+                    .collect()
+            })
+            .collect()
+    }
+    let (wx, wy) = (weights(w, nw), weights(h, nh));
+    let mut across = vec![[0f32; 3]; nw * h];
+    for y in 0..h {
+        for (x, taps) in wx.iter().enumerate() {
+            let mut sum = [0f32; 3];
+            for &(j, wt) in taps {
+                let p = picture.pixels[y * w + j];
+                for n in 0..3 {
+                    sum[n] += f32::from(p[n]) * wt;
+                }
+            }
+            across[y * nw + x] = sum;
+        }
+    }
+    let mut pixels = vec![[0u8; 3]; nw * nh];
+    for (y, taps) in wy.iter().enumerate() {
+        for x in 0..nw {
+            let mut sum = [0f32; 3];
+            for &(j, wt) in taps {
+                let p = across[j * nw + x];
+                for n in 0..3 {
+                    sum[n] += p[n] * wt;
+                }
+            }
+            pixels[y * nw + x] = sum.map(|v| v.round().clamp(0.0, 255.0) as u8);
+        }
+    }
+    Picture { width: nw as u32, height: nh as u32, pixels }
+}
+
+/// How much narrower (or lower) a panel is drawn on an output `width` x `height`, so that
+/// the window's stretch gives it back its shape, in 4096ths: `(4096, 4096)` when the
+/// window has the buffer's shape.
+fn squeeze_of(width: u32, height: u32) -> (u32, u32) {
+    match crate::planes::aspect_viewport([width, height]) {
+        Some(vp) if width > 0 && height > 0 => (
+            ((vp.Width / width as f32) * 4096.0).round().clamp(256.0, 4096.0) as u32,
+            ((vp.Height / height as f32) * 4096.0).round().clamp(256.0, 4096.0) as u32,
+        ),
+        _ => (4096, 4096),
+    }
 }
 
 pub(crate) use copy::record;
@@ -518,14 +629,14 @@ mod copy {
     use windows::Win32::Graphics::Direct3D12::*;
     use windows::Win32::Graphics::Dxgi::Common::*;
 
-    use super::{Look, PLACES, Panel, Place, SLOTS, Texel, encode, picture, scale, size};
+    use super::{Look, PLACES, Panel, Place, SLOTS, Texel, encode, picture, raster, scale, size, squeeze, squeeze_of};
 
     /// A place's drawn panel: an upload buffer laid out as a texture of the
     /// back buffer's format, for one output, and the number of the panel in
     /// it. A changed panel is drawn into a new buffer; the one before lives
     /// on with the lists that copy from it.
     struct Drawn {
-        output: (u32, u32, i32),
+        output: (u32, u32, i32, (u32, u32)),
         buffer: Option<(ID3D12Resource, D3D12_PLACED_SUBRESOURCE_FOOTPRINT)>,
         number: u64,
         /// How far the picture stands in from the output's edges (the
@@ -596,23 +707,30 @@ mod copy {
         place: Place,
     ) -> Option<ID3D12Resource> {
         let mut drawn = DRAWN[place as usize].lock().unwrap_or_else(|e| e.into_inner());
-        let output = (width, height, format.0);
+        let sq = squeeze_of(width, height);
+        let output = (width, height, format.0, sq);
         if drawn.as_ref().is_some_and(|d| d.output != output) {
             *drawn = None;
         }
         let d = drawn.get_or_insert_with(|| Drawn { output, buffer: None, number: 0, inset: 0 });
-        let look_of = |panel: &Panel| match place {
-            Place::Middle => {
-                let s = scale(panel, width, height);
-                (s > 0).then(|| Look::menu(s))
-            }
-            Place::Corner | Place::Top => {
-                let look = Look::corner(corner_scale(height));
-                let (w, h) = size(panel, &look);
-                (look.px(w + 2 * CORNER_INSET) <= width && look.px(h + 2 * CORNER_INSET) <= height).then_some(look)
-            }
+        let (fx, fy) = (sq.0 as f32 / 4096.0, sq.1 as f32 / 4096.0);
+        let draw = |panel: &Panel| {
+            let (picture, inset) = match place {
+                Place::Middle => {
+                    let s = scale(panel, width, height);
+                    (s > 0).then_some(())?;
+                    (raster(panel, Look::menu(s)), 0)
+                }
+                Place::Corner | Place::Top => {
+                    let look = Look::corner(corner_scale(height));
+                    let (w, h) = size(panel, &look);
+                    (look.px(w + 2 * CORNER_INSET) <= width && look.px(h + 2 * CORNER_INSET) <= height).then_some(())?;
+                    (raster(panel, look), look.px(CORNER_INSET))
+                }
+            };
+            Some((squeeze(picture, fx, fy), inset))
         };
-        if let Some((number, picture, look)) = picture(place, d.number, look_of) {
+        if let Some((number, picture, inset)) = picture(place, d.number, draw) {
             let pitch = (picture.width as u64 * texel.bytes() as u64)
                 .next_multiple_of(u64::from(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT));
             let (resource, data) = host.upload_buffer(crate::hostmem::Pool::Upload, pitch * u64::from(picture.height))?;
@@ -631,7 +749,7 @@ mod copy {
             unsafe { encode(&picture, texel, data, pitch as usize) };
             d.buffer = Some((resource, footprint));
             d.number = number;
-            d.inset = if place == Place::Middle { 0 } else { look.px(CORNER_INSET) };
+            d.inset = inset;
         }
         let (buffer, footprint) = d.buffer.as_ref()?;
         let f = footprint.Footprint;
@@ -661,5 +779,45 @@ mod copy {
         // the list has run.
         unsafe { list.CopyTextureRegion(&to, x, y, 0, &from, None) };
         Some(buffer.clone())
+    }
+}
+
+#[cfg(test)]
+mod hdr_encode_tests {
+    use super::*;
+
+    #[test]
+    fn hdr10_pq_encode_cache_matches_pq_word_exactly() {
+        let palette = [
+            [0, 0, 0],
+            [18, 20, 24],
+            [255, 255, 255],
+            [255, 180, 40],
+            [80, 200, 120],
+            [220, 60, 60],
+        ];
+        let width = 32u32;
+        let height = 8u32;
+        let mut pixels = Vec::with_capacity((width * height) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                let idx = if x < 16 { (y as usize) % palette.len() } else { ((x + y) as usize) % palette.len() };
+                pixels.push(palette[idx]);
+            }
+        }
+        let pic = Picture { width, height, pixels };
+        let pitch = (width as usize * 4).next_multiple_of(256);
+        let mut buf = vec![0u8; pitch * height as usize];
+        let white = 150.0f32;
+        // SAFETY: `buf` is `pitch * height` bytes and `pitch >= width * 4`.
+        unsafe { encode_with_pq(&pic, Texel::Rgb10a2, Some(white), buf.as_mut_ptr(), pitch) };
+        for y in 0..height as usize {
+            for x in 0..width as usize {
+                let off = y * pitch + x * 4;
+                let got = u32::from_le_bytes(buf[off..off + 4].try_into().unwrap());
+                let want = crate::hdr::pq_word(pic.pixels[y * width as usize + x], white);
+                assert_eq!(got, want, "mismatch at ({x}, {y})");
+            }
+        }
     }
 }

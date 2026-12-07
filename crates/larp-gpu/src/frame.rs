@@ -34,6 +34,13 @@ struct Clock {
 
 static CLOCK: Mutex<Option<Clock>> = Mutex::new(None);
 static FRAME: AtomicU64 = AtomicU64::new(0);
+static LAST_BEGIN: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Don't shorten a frame-start interval to catch up after a late frame (`LARP_EVEN_PACING`, on unless `0`).
+fn even_pacing() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LARP_EVEN_PACING").map_or(true, |v| v.trim() != "0"))
+}
 
 fn clock() -> std::sync::MutexGuard<'static, Option<Clock>> {
     CLOCK.lock().unwrap_or_else(|e| e.into_inner())
@@ -65,6 +72,9 @@ pub(crate) extern "system" fn set_interval(
         interval,
         first,
     });
+    if even_pacing() {
+        *LAST_BEGIN.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
     S_OK
 }
 
@@ -135,8 +145,9 @@ pub(crate) extern "system" fn wait(
     let origin = kind == ORIGIN;
     let (mut tick, mut wait) = next_tick(kind);
     let limit = Duration::from_millis(u64::from(timeout_ms));
+    let interval = clock_interval();
     // A poll: its time is up before the clock's next tick can come.
-    let _timed = crate::framewaits::call(if limit < clock_interval() {
+    let _timed = crate::framewaits::call(if limit < interval {
         crate::framewaits::Call::EventPoll
     } else {
         crate::framewaits::Call::EventWait
@@ -146,7 +157,19 @@ pub(crate) extern "system" fn wait(
     // tick that passed: sleeping on to the next one cost 17 ms of every
     // 730 ms frame (one run: "2.0 frame waits sleeping 16.8 ms"). Polls (a
     // time-out shorter than a tick) answer as before.
-    if limit >= wait
+    let even = origin && limit >= interval && even_pacing();
+    let target = if even {
+        let target = LAST_BEGIN
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .map_or_else(Instant::now, |begun| begun + interval);
+        wait = target.saturating_duration_since(Instant::now());
+        Some(target)
+    } else {
+        None
+    };
+    if !even
+        && limit >= wait
         && tick > last(kind).load(Ordering::Relaxed) + 1
     {
         tick -= 1;
@@ -177,6 +200,15 @@ pub(crate) extern "system" fn wait(
     } else {
         precise_sleep(wait);
         last(kind).fetch_max(tick, Ordering::Relaxed);
+        if let Some(target) = target {
+            let now = Instant::now();
+            let chosen = if now.saturating_duration_since(target) < Duration::from_millis(2) {
+                target
+            } else {
+                now
+            };
+            *LAST_BEGIN.lock().unwrap_or_else(|e| e.into_inner()) = Some(chosen);
+        }
         S_OK
     };
     #[cfg(feature = "diagnostics")]
@@ -193,6 +225,7 @@ pub(crate) extern "system" fn wait(
         larp_tracy::frame_mark_named!("title frame (origin event)");
         crate::host::tick();
         crate::stall::start();
+        crate::cpusample::start();
         crate::reflex::submit_begin();
         if !token.is_null() {
             // SAFETY: checked non-null; the title passes its token.

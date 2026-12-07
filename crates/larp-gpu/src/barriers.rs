@@ -564,8 +564,8 @@ fn layout_name(layout: u32) -> String {
 pub(crate) struct Read {
     /// Entries kept, as global barriers, in the title's order.
     pub(crate) kept: Vec<Global>,
-    /// Reusable set for deduplicating effective global barriers (from DelusionFix 1.5.2).
-    seen_globals: crate::host::FastSet<Global>,
+    /// Deduplication scratch for [`Read::dedup_globals`].
+    seen_globals: std::collections::HashSet<Global>,
     /// Entries dropped: SyncBefore NONE; SyncAfter NONE (SyncBefore not).
     pub(crate) dropped: [u32; 2],
     /// Whether a kept entry orders execute-indirect after it
@@ -749,8 +749,9 @@ impl Read {
     /// Preserve the first occurrence of each effective global barrier.
     fn dedup_globals(&mut self) {
         if self.kept.len() > 1 {
+            self.seen_globals.clear();
             self.kept.retain(|g| self.seen_globals.insert(*g));
-            crate::host::Reuse::reuse(&mut self.seen_globals);
+            self.seen_globals.clear();
         }
     }
 
@@ -1621,5 +1622,22 @@ pub(crate) mod stats {
             c[SYNC_420],
             c[SYNC_418],
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn global_takes_rejects_non_common_texture_access_to_common() {
+        let dsw_to_common = Global { sync: [SYNC_DEPTH_STENCIL, SYNC_ALL], access: [ACCESS_DEPTH_STENCIL_WRITE, ACCESS_COMMON] };
+        assert!(!dsw_to_common.global_takes());
+        // RENDER_TARGET
+        assert!(!Global { sync: [SYNC_ALL, SYNC_ALL], access: [0x8, ACCESS_COMMON] }.global_takes());
+        let uav_to_common = Global { sync: [SYNC_COMPUTE_SHADING, SYNC_ALL], access: [ACCESS_UNORDERED_ACCESS, ACCESS_COMMON] };
+        assert!(uav_to_common.global_takes());
+        assert!(FULL.global_takes());
+        assert!(!Global { sync: [SYNC_ALL, SYNC_COPY], access: [ACCESS_COMMON, ACCESS_COPY_SOURCE] }.global_takes());
     }
 }

@@ -171,7 +171,11 @@ impl Shader {
                 }
                 // `LARP_SHADER_SAVE=<dir>`: each shader as the title gave it (`.cdxil`) and as
                 // translated (`.dxil`), by the hash crash reports name it with
-                if let Some(dir) = std::env::var_os("LARP_SHADER_SAVE") {
+                // `LARP_SHADER_SAVE_ONLY=<hash>,<hash>`: only those shaders.
+                let save_this = std::env::var("LARP_SHADER_SAVE_ONLY").map_or(true, |only| {
+                    only.split(',').any(|h| h.trim().eq_ignore_ascii_case(&self.hash))
+                });
+                if let Some(dir) = std::env::var_os("LARP_SHADER_SAVE").filter(|_| save_this) {
                     let dir = std::path::PathBuf::from(dir);
                     let _ = std::fs::create_dir_all(&dir);
                     let stem = format!("{}.{}", self.hash, self.stage);
@@ -599,7 +603,7 @@ pub(crate) fn quad_pipeline<'a>(this: This) -> Option<&'a host::HostPipeline> {
         return None;
     }
     let p = pipeline(this);
-    make::ready_async(p.quad.get_or_init(|| make::shared(make::Pending::quad_of(&p.host))))
+    make::ready(p.quad.get_or_init(|| make::shared(make::Pending::quad_of(&p.host))))
 }
 
 /// Host pipelines queued and not made yet.
@@ -940,6 +944,7 @@ mod created;
 pub(crate) mod host;
 mod make;
 pub mod precompile;
+pub(crate) mod samplers;
 
 /// Has the blobs' writer append to the lists of the title's creations
 /// (`blobs::save_soon`); called by the host's sweep.

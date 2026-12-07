@@ -267,16 +267,6 @@ fn feed() -> std::sync::MutexGuard<'static, Feed> {
     FEED.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-pub(crate) fn trim_uploads(finished: u64, now: u64) {
-    let released = match FEED.try_lock() {
-        Ok(mut feed) => feed.staging.trim(finished, now),
-        Err(_) => return,
-    };
-    if !released.is_empty() {
-        tracing::debug!(arenas = released.len(), "fed graphics heap: released idle upload arenas");
-    }
-}
-
 /// The heap's title range `[start, end)` once its card buffer is made (0, 0
 /// before): asked with no lock. Set once, under the feed's lock.
 static RANGE: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
@@ -337,6 +327,29 @@ impl Feed {
     /// made, and nothing was taken or queued.
     fn queue(&mut self, start: usize, from: usize, to: usize, made: &mut Option<Made>) -> Result<(), Want> {
         let len = (to - from) as u64;
+        let at = (from - start) as u64;
+        // Fast path: coalesce contiguous adjacent uploads on the same staging
+        // arena into a single queued copy without extra COM refcount traffic.
+        if let Some(last) = self.queued.last_mut()
+            && last.at + last.len == at
+            && let Some(arena) = last.arena
+            && let Some(data) = self.staging.try_extend(arena, last.offset + last.len, len)
+        {
+            #[cfg(feature = "diagnostics")]
+            if let Some(model) = &mut self.model {
+                let beside = &mut model[from - start..to - start];
+                take(from, beside.as_mut_ptr(), to - from);
+                // SAFETY: `data` is mapped upload memory of `to - from` bytes, apart from `model`.
+                unsafe { std::ptr::copy_nonoverlapping(beside.as_ptr(), data, to - from) };
+                last.len += len;
+                QUEUED.store(true, Ordering::Release);
+                return Ok(());
+            }
+            take(from, data, to - from);
+            last.len += len;
+            QUEUED.store(true, Ordering::Release);
+            return Ok(());
+        }
         let Piece { buffer, offset, data, arena } = self.staging.cut_from(len, made)?;
         // With the check: taken into the model, and from there into the
         // upload memory (write-combined: not read back).
@@ -347,14 +360,25 @@ impl Feed {
             // SAFETY: `data` is mapped upload memory of `to - from` bytes,
             // apart from the model.
             unsafe { std::ptr::copy_nonoverlapping(beside.as_ptr(), data, to - from) };
-            self.queued.push(Queued { buffer, offset, arena, at: (from - start) as u64, len });
+            self.queued.push(Queued { buffer, offset, arena, at, len });
             QUEUED.store(true, Ordering::Release);
             return Ok(());
         }
         take(from, data, to - from);
-        self.queued.push(Queued { buffer, offset, arena, at: (from - start) as u64, len });
+        self.queued.push(Queued { buffer, offset, arena, at, len });
         QUEUED.store(true, Ordering::Release);
         Ok(())
+    }
+}
+
+/// Releases spare heap-feed upload arenas that have been idle since `finished`.
+pub(crate) fn trim_uploads(finished: u64, now: u64) {
+    let released = match FEED.try_lock() {
+        Ok(mut feed) => feed.staging.trim(finished, now),
+        Err(_) => return,
+    };
+    if !released.is_empty() {
+        tracing::debug!(arenas = released.len(), "fed graphics heap: released idle upload arenas");
     }
 }
 
@@ -521,23 +545,46 @@ pub fn written(address: usize, len: usize, event: Event) {
         // The range that wants upload memory, and where it begins.
         let mut wanted: Option<(Want, usize)> = None;
         if from < to {
-            let pieces = outside(from, to, &feed.cards_own);
+            // Fast path: avoid allocating `outside(...)` when `[from, to)`
+            // does not intersect any `cards_own` range.
+            let overlaps_own = {
+                let i = feed.cards_own.partition_point(|&(_, b)| b <= from);
+                feed.cards_own.get(i).is_some_and(|&(a, _)| a < to)
+            };
             let mut kept = 0;
-            for (a, b) in pieces {
-                match feed.queue(start, a, b, &mut made) {
+            if !overlaps_own {
+                match feed.queue(start, from, to, &mut made) {
                     Ok(()) => {
-                        kept += b - a;
+                        kept = to - from;
                         count(2 * event as usize, 1);
-                        count(2 * event as usize + 1, (b - a) as u64);
-                        // With the check: the differing runs this covers are stated.
+                        count(2 * event as usize + 1, kept as u64);
                         #[cfg(feature = "diagnostics")]
                         if let Feed { follow, model: Some(model), .. } = &mut *feed {
-                            follow.stated(a, b, event, model, start);
+                            follow.stated(from, to, event, model, start);
                         }
                     }
                     Err(want) => {
-                        wanted = Some((want, a));
-                        break;
+                        wanted = Some((want, from));
+                    }
+                }
+            } else {
+                let pieces = outside(from, to, &feed.cards_own);
+                for (a, b) in pieces {
+                    match feed.queue(start, a, b, &mut made) {
+                        Ok(()) => {
+                            kept += b - a;
+                            count(2 * event as usize, 1);
+                            count(2 * event as usize + 1, (b - a) as u64);
+                            // With the check: the differing runs this covers are stated.
+                            #[cfg(feature = "diagnostics")]
+                            if let Feed { follow, model: Some(model), .. } = &mut *feed {
+                                follow.stated(a, b, event, model, start);
+                            }
+                        }
+                        Err(want) => {
+                            wanted = Some((want, a));
+                            break;
+                        }
                     }
                 }
             }

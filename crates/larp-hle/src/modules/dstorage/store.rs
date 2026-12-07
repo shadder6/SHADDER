@@ -633,11 +633,40 @@ pub(crate) fn wanted<'a>(request: &Request, file: Option<&'a FileId>) -> Option<
 pub(crate) struct Stored {
     record: Vec<u8>,
     start: usize,
+    end: usize,
+}
+
+/// Thread-local scratch buffer (up to 1 MiB) reused across `Stored` hits.
+const MAX_HIT_SCRATCH: usize = 1 << 20;
+thread_local! {
+    static HIT_SCRATCH: std::cell::Cell<Vec<u8>> = const { std::cell::Cell::new(Vec::new()) };
+}
+
+impl Drop for Stored {
+    fn drop(&mut self) {
+        if self.record.capacity() <= MAX_HIT_SCRATCH {
+            let _ = HIT_SCRATCH.try_with(|slot| slot.set(std::mem::take(&mut self.record)));
+        }
+    }
 }
 
 impl Stored {
+    fn for_location(loc: Loc) -> Self {
+        let end = loc.record_len() as usize;
+        let mut record = if end <= MAX_HIT_SCRATCH {
+            HIT_SCRATCH.with(std::cell::Cell::take)
+        } else {
+            Vec::new()
+        };
+        if record.len() < end {
+            record.reserve_exact(end - record.len());
+            record.resize(end, 0);
+        }
+        Self { record, start: RECORD_HEAD + loc.path_len as usize, end }
+    }
+
     pub(crate) fn bytes(&self) -> &[u8] {
-        &self.record[self.start..]
+        &self.record[self.start..self.end]
     }
 }
 
@@ -740,11 +769,12 @@ impl Wanted<'_> {
 
     /// Reads and checks the record at `loc`.
     fn read(&self, store: &Store, loc: Loc) -> Result<Stored, Unread> {
-        let mut record = vec![0u8; loc.record_len() as usize];
-        let read = Self::with_reader(store, |f| read_all_at(f, &mut record, loc.offset).is_ok()).ok_or(Unread::NoReader)?;
-        let start = RECORD_HEAD + loc.path_len as usize;
+        let mut stored = Stored::for_location(loc);
+        let record = &mut stored.record[..stored.end];
+        let read = Self::with_reader(store, |f| read_all_at(f, record, loc.offset).is_ok()).ok_or(Unread::NoReader)?;
+        let start = stored.start;
         let ok = read && self.head_is_mine(&record[..start], loc) && zlib_rs::crc32::crc32(0, &record[start..]) == loc.crc;
-        if ok { Ok(Stored { record, start }) } else { Err(Unread::Bad) }
+        if ok { Ok(stored) } else { Err(Unread::Bad) }
     }
 
     /// Reads the record at `loc`, its decoded bytes into `out`, and checks it.
@@ -923,7 +953,10 @@ mod tests {
 
     fn reopen(dir: &Path, cap: u64) -> (Store, Files) {
         let store = store_in(dir, cap);
-        let files = load(&store, dir).unwrap();
+        let mut files = load(&store, dir).unwrap();
+        // The temp drive may be under MIN_FREE (then nothing is stored);
+        // these tests are about the files, not that rule.
+        files.room = Some((Instant::now() + Duration::from_secs(3600), true));
         (store, files)
     }
 

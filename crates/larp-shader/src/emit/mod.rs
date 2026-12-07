@@ -108,9 +108,12 @@ mod container;
 mod counted;
 #[cfg(any(feature = "host", all(test, windows)))]
 pub mod host;
+mod f16native;
+mod interphigh;
 mod lower;
 mod made;
 mod own_bits;
+mod postfx;
 mod rect;
 mod sampler;
 mod shader;
@@ -125,6 +128,7 @@ use crate::{ShaderError, io, ir, resource, structure};
 pub use sampler::StaticSampler;
 pub use lower::{host_uses_wave32, pin_droppable, set_host_max_wave, set_host_min_wave};
 pub use rect::rect_list_gs;
+pub use interphigh::{InterpHigh, interp_high_half, interp_high_half_setting, summary as interp_high_half_summary};
 pub use shader::{
     BYTES_IN_HEAP, CONSTANTS_IN_HEAP, CONSTANTS_REACH, MEMORY_FAULTS, MEMORY_PAGES, ROOT_CBV_SPACE, SAMPLER_SPACE, SLOT_FAULTS, SLOT_MEMORY, SLOT_SHIFTS, SLOT_STRIDES,
     SLOT_STRIDES_COUNT, SLOT_TABLES, USER_DATA_SPACE, USER_GROUP_BASE, USER_MEMORY_BASE, USER_QUAD_MASK,
@@ -260,6 +264,17 @@ pub fn mad64_carry_dwords() -> bool {
     amd_switch(&ASKED, "LARP_MAD64_CARRY_DWORDS")
 }
 
+/// `LARP_I64_COMPARE_DWORDS`: `v_cmp_*_u64`/`_i64` compared dword by dword (the high dwords
+/// decide, equal ones leave it to the low dwords, unsigned), not as one 64-bit compare, which
+/// AMD's D3D12 compiler orders as if the dwords were swapped when the operands share a dword
+/// (an RX 9070, a gfx1036 iGPU and an R9700; WARP and NVIDIA are right). Exact on every host;
+/// on by default on AMD cards ([`amd_default`]). Ported from tomasoft/larp 1c7f13e89 (Tom
+/// Stefanou, after Victory-Nvidia-optimized).
+pub fn i64_compare_dwords() -> bool {
+    static ASKED: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
+    amd_switch(&ASKED, "LARP_I64_COMPARE_DWORDS")
+}
+
 /// `LARP_BVH_FENCES`: in the console's ray-tracing structure builder (the programs that read a
 /// spilled user-data table, `crate::spill::is_spilled`), a device memory fence before each
 /// buffer or global atomic, so the node writes before it are seen by other groups first. On by
@@ -301,7 +316,12 @@ fn amd_switches_default_on_amd_windows_only() {
 /// does).
 pub fn shader_opt() -> u32 {
     static PASSES: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
-    *PASSES.get_or_init(|| parse_shader_opt(std::env::var("LARP_SHADER_OPT").ok().as_deref()))
+    let all = *PASSES.get_or_init(|| parse_shader_opt(std::env::var("LARP_SHADER_OPT").ok().as_deref()));
+    // A program [`by_hash`]'s `OPT_PASSES` names: held to its entry's passes too.
+    match by_hash::opt_passes_of(by_hash::current_hash()) {
+        Some(passes) => all & passes,
+        None => all,
+    }
 }
 
 /// `LARP_SHADER_OPT`'s value; every pass when it is unset or
@@ -435,6 +455,23 @@ pub struct UserData {
 /// Translates the vertex, pixel, compute or mesh program of a console
 /// shader container.
 pub fn translate(container: &[u8]) -> Result<HostShader, ShaderError> {
+    let first = translate_for_host(container);
+    // A host whose widest waves are 64 lanes (AMD RDNA) runs waves of 32 too: a program
+    // that does not translate for 64 lanes is translated once more with the forms for 32
+    // lanes, the ones tested on NVIDIA. Every program that translates stays as it was.
+    if matches!(first, Err(ShaderError::Unsupported { .. }))
+        && lower::host_runs_wave64()
+        && !host_uses_wave32()
+        && let Ok(shader) = lower::with_forced_wave32(|| translate_for_host(container))
+    {
+        return Ok(shader);
+    }
+    first
+}
+
+/// [`translate`] with the forms of the host's wave size (or those [`lower::with_forced_wave32`]
+/// asks for).
+fn translate_for_host(container: &[u8]) -> Result<HostShader, ShaderError> {
     let _zone = larp_tracy::zone!("shader: translate");
     let c = Container::parse(container)?;
     let native = translated_program(&c)?;
@@ -521,7 +558,7 @@ fn translated_program(c: &Container) -> Result<NativeProgram, ShaderError> {
     let dxil = c
         .part(FourCC::DXIL)
         .ok_or(ShaderError::Malformed("no DXIL part"))?;
-    crate::native_programs(dxil.data)?
+    let mut native = crate::native_programs(dxil.data)?
         .into_iter()
         .find(|p| {
             matches!(
@@ -532,7 +569,9 @@ fn translated_program(c: &Container) -> Result<NativeProgram, ShaderError> {
         .ok_or(ShaderError::Unsupported {
             offset: 0,
             what: "a container without a vertex, pixel, compute or mesh program",
-        })
+        })?;
+    native.postfx = postfx::words_for(c.raw, &native);
+    Ok(native)
 }
 
 /// Whether [`translate`] of `container` can differ between builds with and without the
@@ -638,6 +677,10 @@ pub fn emit(
     res: &resource::Resources,
 ) -> Result<HostShader, ShaderError> {
     let _zone = larp_tracy::zone!("shader: emit");
+    // `LARP_INTERP_HIGH_HALF` (report or 1): the program's f16 interpolations counted once.
+    if interphigh::interp_high_half() != interphigh::InterpHigh::Off {
+        interphigh::scan(by_hash::hash(c), native.stage, p);
+    }
     ir::with_gone(by_hash::stripped_gone(c), || {
         ir::with_loops_open(by_hash::loops_open(c), || match emit_forms(c, native, p, st, io, res) {
             // A descriptor only measured: once more with eight-dword loads taken for 2D
@@ -682,6 +725,30 @@ fn emit_forms(
         }
     }
     let original = emit_program(c, native, p, st, io, res);
+    // A console wave64 compute program on a host that runs the console's waves (64 lanes,
+    // AMD) refused where not every lane runs: once more without its early-outs, then
+    // without its skips, as the 32-lane forms below do. Both forms are the program as it
+    // is (EXEC still masks every vector instruction and effect, and a wave with no lane
+    // left walks the region inert), so the cross-lane code then sits where every lane
+    // runs. Only for programs that do not translate otherwise; every other program's
+    // translation stays as it was. Without this, such programs (16-bit wave sums under a
+    // per-lane branch, lane masks read as data) were dropped on such a host.
+    if !host_uses_wave32()
+        && native.stage == HwStage::Cs
+        && native.wave64
+        && matches!(&original, Err(ShaderError::Unsupported { what, .. }) if lower::needs_every_lane(what))
+    {
+        for form in [ir::without_early_outs(p), ir::without_skips(p, false), ir::without_skips(p, true)] {
+            let Some(p) = form else { continue };
+            let Ok(st) = structure::structure(&p) else { continue };
+            let Ok(io) = io::raise(&p, native) else { continue };
+            let Ok(res) = resource::track(&p, &native.layout, native.stage, Some(&st)) else { continue };
+            let again = emit_program(c, native, &p, &st, &io, &res);
+            if again.is_ok() {
+                return again.map(|(shader, _)| shader);
+            }
+        }
+    }
     // A console wave64 compute program on a host of 32-lane waves that
     // still needs 64 lanes, or whose cross-lane code sits where not every
     // lane runs: once more with its early-outs left out

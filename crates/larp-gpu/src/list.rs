@@ -135,7 +135,7 @@ struct List {
 
 impl Drop for List {
     fn drop(&mut self) {
-        crate::dlssfg::discard_recording(std::ptr::from_ref(self).cast());
+        crate::dlssfg::discard_recording((self as *const List).cast());
     }
 }
 

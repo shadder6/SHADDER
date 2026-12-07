@@ -50,6 +50,12 @@
 //!   traces.) A host that cannot give each console processor
 //!   a core of its own gets no placement.
 //! - `free`: nothing is bound and no mask is passed on.
+//!
+//! From GIMZZY's larp fork v3.0.0 (GPL-3.0-or-later); the first three on by
+//! default since larp-dilih 1.2.3 (`=0` turns each off), the last off unless set:
+//! `LARP_RECORD_SIDE` ([`recordside`]), `LARP_PRIORITY_BOOST`
+//! ([`SetProcessPriorityBoost`]), `LARP_DENORMALS` ([`console_float_mode`]);
+//! `LARP_BULK_CORES` is `larp_gpu::cpus::bulk_thread`.
 #![allow(non_snake_case)]
 // Title code calls this through its import table, passing pointers the real
 // API would trust.
@@ -176,41 +182,11 @@ fn classed_cores() -> Result<Vec<(u8, u64)>, NoCores> {
     Ok(found)
 }
 
-/// Picks the L3 cache domain to pin `fast` threads to. On symmetric multi-CCD
-/// AMD Ryzen CPUs (equal L3 size across CCDs), pins to CCD0 when it has at
-/// least `CONSOLE_PROCESSORS` logical cores so threads don't bounce across CCDs.
-fn largest_cache_mask(caches: &[(u64, u64)], fast: u64) -> u64 {
-    let largest = caches
-        .iter()
-        .filter(|(_, mask)| *mask & fast != 0)
-        .map(|(size, _)| *size)
-        .max();
-    let Some(largest) = largest else {
-        return 0;
-    };
-    let mut masks: Vec<u64> = caches
-        .iter()
-        .filter(|(size, mask)| *size == largest && *mask & fast != 0)
-        .map(|(_, mask)| *mask & fast)
-        .collect();
-    masks.sort_unstable();
-    masks.dedup();
-    masks.sort_unstable_by_key(|mask| mask.trailing_zeros());
-    if masks.len() > 1
-        && let Some(mask) = masks
-            .iter()
-            .copied()
-            .find(|mask| mask.count_ones() >= CONSOLE_PROCESSORS as u32)
-    {
-        return mask;
-    }
-    masks.into_iter().fold(0, |all, mask| all | mask)
-}
-
 /// The host's better cores, as a mask of their processors: of its cores of
 /// the fastest class, those under the largest third-level cache where the
-/// sizes of those caches differ, or one sufficiently large CCD when equal-sized
-/// L3 caches span multiple CCDs; else all of that class.
+/// sizes of those caches differ (a processor with the stacked cache on one
+/// half of its cores), else all of that class. `None` where the host does
+/// not describe its cores or has several processor groups.
 fn better() -> Option<u64> {
     /// A cache's entry: its level at 8, its size at 12, its processors'
     /// mask at 40 and their group at 48.
@@ -226,7 +202,8 @@ fn better() -> Option<u64> {
         .map(|entry| (word(entry, 12, 4), word(entry, 40, 8)))
         .filter(|cache| cache.1 & fast != 0)
         .collect();
-    let under = largest_cache_mask(&caches, fast);
+    let largest = caches.iter().map(|cache| cache.0).max();
+    let under = caches.iter().filter(|cache| Some(cache.0) == largest).fold(0, |all, cache| all | cache.1);
     Some(if under & fast != 0 { under & fast } else { fast })
 }
 
@@ -382,16 +359,19 @@ pub fn title_thread() {
 /// MXCSR's flush-to-zero (results) and denormals-are-zero (inputs) bits.
 const FTZ_DAZ: u32 = 0x8000 | 0x0040;
 
-/// Whether title threads get [`FTZ_DAZ`]: on unless `LARP_DENORMALS=keep`.
+/// Whether title threads get [`FTZ_DAZ`] (`LARP_DENORMALS`, ported from
+/// GIMZZY's fork): unset, `flush` or `1` flush (the default since larp-dilih
+/// 1.2.3, with the thread set); `keep`, `0` or `off` leave the host's mode.
 fn flush_denormals() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let keep = std::env::var("LARP_DENORMALS").is_ok_and(|v| v.trim().eq_ignore_ascii_case("keep"));
-        tracing::info!(
-            flush = !keep,
-            "title threads: denormal floats flushed to zero as on the console (LARP_DENORMALS=keep turns it off)"
-        );
-        !keep
+        let flush = std::env::var("LARP_DENORMALS")
+            .ok()
+            .is_none_or(|v| !matches!(v.trim().to_ascii_lowercase().as_str(), "keep" | "0" | "off"));
+        if flush {
+            tracing::info!("title threads: denormal floats flushed to zero as on the console (LARP_DENORMALS=flush)");
+        }
+        flush
     })
 }
 
@@ -403,9 +383,13 @@ fn flush_denormals() -> bool {
 /// mixer needs, until it misses its 5 ms blocks and the sound crackles
 /// (after 20 to 30 minutes of play, the CPU time rising all the while).
 pub fn console_float_mode() {
-    if !flush_denormals() {
-        return;
+    if flush_denormals() {
+        set_ftz_daz();
     }
+}
+
+/// [`FTZ_DAZ`] on for the calling thread.
+fn set_ftz_daz() {
     #[cfg(target_arch = "x86_64")]
     {
         let mut csr = 0u32;
@@ -704,6 +688,7 @@ enum Boost {
 fn boost_mode() -> Boost {
     static MODE: OnceLock<Boost> = OnceLock::new();
     *MODE.get_or_init(|| match std::env::var("LARP_PRIORITY_BOOST").as_deref().map(str::trim) {
+        // On (`keep`) by default in larp-dilih 1.2.3, with the thread set (`LARP_RECORD_SIDE`).
         Err(_) => Boost::Keep,
         Ok("") | Ok("0") | Ok("off") => Boost::Off,
         Ok("report") => Boost::Report,
@@ -882,10 +867,25 @@ mod tests {
         7
     }
 
-    /// A title thread starts with denormals flushed, and its own routine
-    /// gets its parameter and gives its exit code.
+    /// The float mode flushes denormals on the thread that sets it.
     #[test]
-    fn title_threads_flush_denormals() {
+    fn ftz_daz_flushes_denormals() {
+        let seen = std::thread::spawn(|| {
+            set_ftz_daz();
+            let mut seen = [0u32; 2];
+            report((&raw mut seen).cast());
+            seen
+        })
+        .join()
+        .unwrap();
+        assert_eq!(seen[0] & FTZ_DAZ, FTZ_DAZ, "mxcsr {:#x}", seen[0]);
+        assert_eq!(seen[1], 0, "the denormal was kept");
+    }
+
+    /// A title thread's own routine gets its parameter and gives its exit
+    /// code (wrapped or not, by `LARP_DENORMALS`), flushed when the switch is on.
+    #[test]
+    fn title_threads_start_as_asked() {
         let mut seen = [0u32; 2];
         let thread = CreateThread(
             std::ptr::null(),
@@ -902,8 +902,9 @@ mod tests {
         let mut exit = 0;
         assert!(code(thread, &mut exit) != 0);
         assert_eq!(exit, 7);
-        assert_eq!(seen[0] & FTZ_DAZ, FTZ_DAZ, "mxcsr {:#x}", seen[0]);
-        assert_eq!(seen[1], 0, "the denormal was kept");
+        if flush_denormals() {
+            assert_eq!(seen[0] & FTZ_DAZ, FTZ_DAZ, "mxcsr {:#x}", seen[0]);
+        }
         host!("kernel32.dll", "CloseHandle": extern "system" fn(*mut c_void) -> i32)(thread);
     }
 }

@@ -75,6 +75,7 @@ impl Meter {
         self.plots.frame();
         crate::overlay::perf::frame();
         crate::cardzones::frame();
+        crate::copyslab::frame(); // `LARP_COPY_SLABS`: per-frame counts, the worker's nudge
         let elapsed = self.since.elapsed();
         if elapsed < std::time::Duration::from_secs(1) {
             return;
@@ -159,7 +160,46 @@ impl Meter {
                 r[7],
             );
         }
+        if crate::submitzones::timed() {
+            // The flights' debug lines' main counts at info (a release
+            // build logs no debug lines); read before `late_line` takes them.
+            let w: Vec<f64> = LATE_WAITED.iter().map(|w| w.load(Ordering::Relaxed) as f64 / 1000.0 / frames).collect();
+            let s: Vec<f64> = LATE_STATS.iter().map(|s| s.load(Ordering::Relaxed) as f64 / frames).collect();
+            let r: Vec<f64> = RELAY_STATS.iter().map(|r| r.load(Ordering::Relaxed) as f64 / frames).collect();
+            tracing::info!(
+                "flights a frame (LARP_SUBMIT_TIMES): {:.1} sent ahead, {:.1} settles; ms waiting in settles by what settled: sync {:.2}, value {:.2}, stale {:.2}, read {:.2}, step {:.2}, most {:.2}, fence {:.2}; relay: {:.1} landings, {:.2} ms waiting for the card, {:.2} ms fetching, {:.2} ms landing",
+                s[0],
+                s[1],
+                w[WHY_SYNC],
+                w[WHY_VALUE],
+                w[WHY_STALE],
+                w[WHY_READ],
+                w[WHY_RUN],
+                w[WHY_MOST],
+                w[WHY_FENCE],
+                r[0],
+                r[2] / 1000.0,
+                r[3] / 1000.0,
+                r[4] / 1000.0,
+            );
+            let c: Vec<f64> = COPY_COUNTS.iter().map(|c| c.load(Ordering::Relaxed) as f64 / frames).collect();
+            tracing::info!(
+                "copy queue a frame (LARP_SUBMIT_TIMES): copies (MB) heap {:.0} ({:.2}), objects {:.0} ({:.2}), taken {:.0} ({:.2}), pieces {:.0} ({:.2}); {:.1} lists, {:.1} signals",
+                c[0],
+                c[1] / 1e6,
+                c[2],
+                c[3] / 1e6,
+                c[4],
+                c[5] / 1e6,
+                c[6],
+                c[7] / 1e6,
+                c[COPY_LIST_COUNT],
+                c[COPY_SIGNAL_COUNT],
+            );
+            scatter::line(frames);
+        }
         late_line(frames);
+        crate::submitzones::times_line(frames);
         #[cfg(feature = "diagnostics")]
         crate::queues::line(frames);
         #[cfg(feature = "diagnostics")]
@@ -297,6 +337,7 @@ impl Meter {
             }
             crate::made::log(frames);
             crate::allocators::log(frames);
+            crate::rt::log_switches(frames);
             {
                 let why = [0, 1, 2, 3, 4].map(|i| crate::draw::HEAP_PASS_WHY[i].swap(0, Ordering::Relaxed) as f64 / frames);
                 let freed = [0, 1].map(|i| crate::descriptor::host::FREED_SLOTS[i].swap(0, Ordering::Relaxed) as f64 / frames);
@@ -354,6 +395,8 @@ impl Meter {
                 making = crate::pipeline::making(),
             );
             crate::cardzones::report();
+            crate::copyslab::report(); // `LARP_COPY_SLABS`, `LARP_ONE_MAKER`
+            crate::heaps::ahead_report(); // `LARP_HEAP_AHEAD`
             crate::posfetch::report(frames);
             if let Some(report) = ON_EVERY_REPORT.get() {
                 report();
@@ -374,10 +417,17 @@ impl Meter {
                 }
             }
         }
-        let _ = &self.caption;
-        // Shadder v6.0: pure SHADDER window header (no "Americas | larp-dilih" prefix).
-        let text = format!("SHADDER v7.0 - {fps:.0} fps | {ms:.1} ms | {draws:.0} draws");
-        let mut text: Vec<u16> = text.encode_utf16().collect();
+        if self.caption.is_none() {
+            // The window's own text, read without a message.
+            let mut buffer = vec![0u16; 512];
+            // SAFETY: a window handle and a buffer of that length.
+            let n = unsafe { InternalGetWindowText(hwnd, &mut buffer) };
+            buffer.truncate(n.max(0) as usize);
+            self.caption = Some(buffer);
+        }
+        let Some(caption) = &self.caption else { return };
+        let text = format!(" | larp-dilih {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame");
+        let mut text: Vec<u16> = caption.iter().copied().chain(text.encode_utf16()).collect();
         text.push(0);
         // Setting the text waits for the window's thread (a title thread,
         // which may not pump for a while), so a thread of ours does it and

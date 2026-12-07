@@ -11,15 +11,19 @@
 //! console's display lays them over each other.
 //!
 //! Here the window's back buffer is the screen: every plane is drawn over
-//! all of it, stretched if it is of another size, in the order the title
-//! gives them, the first as it is and each later one blended over what is
-//! there by its alpha. The blend takes the plane's colours as already
+//! all of it, stretched if it is of another size, the base plane as it is
+//! and each other one, in the order the title gives them, blended over what
+//! is there by its alpha. The blend takes the plane's colours as already
 //! weighted by its alpha (one, one minus alpha): that is what blending
 //! interface elements into a cleared target leaves in it.
 //!
+//! The base is the first plane, except under an HDR output mode with two
+//! planes: there `frame_end` gives the interface first (sRGB, 8 bits) and
+//! the scene second (HDR10 colour space, 10 bits), and the scene is the
+//! base, the interface blended over it (`queue::base_plane`).
+//!
 //! Not read in the title: the blend its own one-plane path uses for the
-//! same picture, and the order under an HDR output mode, where `frame_end`
-//! gives the interface first (the layer reports no such mode).
+//! same picture.
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -59,15 +63,18 @@ float3 linear_to_pq(float3 nits) {
 }
 float4 texel(Corner c) : SV_Target {
     float4 col = plane.Sample(stretch, c.uv);
-    // flags & 2: SDR UI plane over HDR10 PQ back buffer
+    // flags & 2: SDR UI plane over HDR10 PQ back buffer (un-premultiply before sRGB->PQ, then re-premultiply)
     if ((flags & 2u) != 0u) {
-        float3 lin709 = pow(saturate(col.rgb), 2.2);
+        float alpha = saturate(col.a);
+        float3 straight = col.rgb / max(alpha, 1e-4);
+        float3 lin709 = pow(saturate(straight), 2.2);
         float3 lin2020 = float3(
             0.6274039 * lin709.r + 0.3292830 * lin709.g + 0.0433131 * lin709.b,
             0.0690973 * lin709.r + 0.9195404 * lin709.g + 0.0113623 * lin709.b,
             0.0163914 * lin709.r + 0.0880133 * lin709.g + 0.8955953 * lin709.b
         );
-        col.rgb = linear_to_pq(lin2020 * paper_white_nits);
+        col.rgb = linear_to_pq(lin2020 * paper_white_nits) * alpha;
+        col.a = alpha;
         return col;
     }
     if (exposure_mul != 1.0) {
@@ -290,6 +297,49 @@ impl Pass {
 /// what `back` holds (`blend`) or in place of it. The draw sets the list's
 /// descriptor heap, root signature, pipeline, target, viewport, scissor
 /// and topology and puts none of them back. False if nothing was drawn.
+/// Computes an aspect-preserving viewport inside `buf` (`[buf_w, buf_h]`) for a window
+/// client size `win` (`[win_w, win_h]`) so DWM's stretch onto 16:10 (`1920x1200`),
+/// 21:9 (`3440x1440`), or 32:9 (`5120x1440`) monitors produces unstretched square pixels
+/// with black letterbox/pillarbox bars (Issue #22). Returns `None` when the aspect ratio
+/// already matches within 1% (all 16:9 monitors) or when `LARP_STRETCH=1` is set.
+fn aspect_viewport_for(buf: [u32; 2], win: [u32; 2]) -> Option<D3D12_VIEWPORT> {
+    if buf[0] == 0 || buf[1] == 0 || win[0] == 0 || win[1] == 0 {
+        return None;
+    }
+    let buf_ar = buf[0] as f32 / buf[1] as f32;
+    let win_ar = win[0] as f32 / win[1] as f32;
+    if (win_ar - buf_ar).abs() / buf_ar < 0.01 {
+        return None;
+    }
+    let (bw, bh) = (buf[0] as f32, buf[1] as f32);
+    let (x, y, w, h) = if win_ar < buf_ar {
+        // Taller monitor (e.g. 1920x1200 16:10): letterbox top & bottom.
+        let h = bh * (win_ar / buf_ar);
+        (0.0, (bh - h) * 0.5, bw, h)
+    } else {
+        // Wider monitor (e.g. 3440x1440 21:9, 5120x1440 32:9): pillarbox left & right.
+        let w = bw * (buf_ar / win_ar);
+        ((bw - w) * 0.5, 0.0, w, bh)
+    };
+    Some(D3D12_VIEWPORT {
+        TopLeftX: x,
+        TopLeftY: y,
+        Width: w,
+        Height: h,
+        MinDepth: 0.0,
+        MaxDepth: 1.0,
+    })
+}
+
+pub(crate) fn aspect_viewport(buf: [u32; 2]) -> Option<D3D12_VIEWPORT> {
+    static STRETCH: OnceLock<bool> = OnceLock::new();
+    if *STRETCH.get_or_init(|| std::env::var("LARP_STRETCH").is_ok_and(|v| v.trim() == "1")) {
+        return None;
+    }
+    let win = crate::host::shown_client_size()?;
+    aspect_viewport_for(buf, win)
+}
+
 pub(crate) fn record(
     host: &crate::host::Host,
     list: &ID3D12GraphicsCommandList,
@@ -335,18 +385,59 @@ pub(crate) fn record(
         };
         let constants = [exposure_mul.to_bits(), paper_white.to_bits(), flags];
         list.SetGraphicsRoot32BitConstants(1, constants.len() as u32, constants.as_ptr().cast(), 0);
-        list.OMSetRenderTargets(1, Some(&target), false, None);
-        list.RSSetViewports(&[D3D12_VIEWPORT {
+        let window_viewport = aspect_viewport(size);
+        let mut vp = window_viewport.unwrap_or(D3D12_VIEWPORT {
             TopLeftX: 0.0,
             TopLeftY: 0.0,
             Width: size[0] as f32,
             Height: size[1] as f32,
             MinDepth: 0.0,
             MaxDepth: 1.0,
-        }]);
+        });
+        if blend && !crate::hud_layout::active()
+            && larp_core::NATIVE_OUTPUT.get() == Some(&(size[0], size[1])) {
+            let source = plane.GetDesc();
+            if source.Height > 0 && source.Width * 9 == u64::from(source.Height) * 16 {
+                let width = vp.Width * (size[1] as f32 * 16.0 / 9.0) / size[0] as f32;
+                vp.TopLeftX += (vp.Width - width) * 0.5;
+                vp.Width = width;
+            }
+        }
+        if !blend && window_viewport.is_some() {
+            list.ClearRenderTargetView(target, &[0.0, 0.0, 0.0, 1.0], None);
+        }
+        list.OMSetRenderTargets(1, Some(&target), false, None);
+        list.RSSetViewports(&[vp]);
         list.RSSetScissorRects(&[RECT { left: 0, top: 0, right: size[0] as i32, bottom: size[1] as i32 }]);
         list.IASetPrimitiveTopology(windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY(4));
         list.DrawInstanced(3, 1, 0, 0);
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn aspect_viewport_matches_16_9_and_letterboxes_16_10_and_21_9() {
+        assert!(aspect_viewport_for([3840, 2160], [1920, 1080]).is_none());
+        assert!(aspect_viewport_for([3840, 2160], [2560, 1440]).is_none());
+        // 1920x1200 (16:10): letterboxed vertically so displayed image is 1920x1080
+        let vp = aspect_viewport_for([3840, 2160], [1920, 1200]).unwrap();
+        assert_eq!(vp.TopLeftX, 0.0);
+        assert!((vp.Height - 1944.0).abs() < 0.5);
+        assert!((vp.TopLeftY - 108.0).abs() < 0.5);
+        // 3440x1440 (21:9): pillarboxed horizontally so displayed image is 2560x1440
+        let uw = aspect_viewport_for([3840, 2160], [3440, 1440]).unwrap();
+        assert_eq!(uw.TopLeftY, 0.0);
+        assert!((uw.Width - 2857.67).abs() < 1.0);
+    }
+
+    #[test]
+    fn pq_and_scrgb_plane_shader_compiles_with_fxc() {
+        use windows::core::s;
+        assert!(crate::host::compile(SOURCE, s!("corner"), s!("vs_5_1")).is_ok());
+        assert!(crate::host::compile(SOURCE, s!("texel"), s!("ps_5_1")).is_ok());
+    }
 }

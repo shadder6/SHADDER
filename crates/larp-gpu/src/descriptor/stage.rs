@@ -272,7 +272,7 @@ impl Drop for Staged {
         }
         // A running submission may still read it.
         if let Some(resource) = self.resource.take() {
-            crate::host::retire_release(0, resource);
+            crate::host::retire(resource);
         }
     }
 }
@@ -460,7 +460,7 @@ impl Drop for Ended {
         drop(framed);
         // A running submission may still read them.
         for resource in resources {
-            crate::host::retire_release(0, resource);
+            crate::host::retire(resource);
         }
     }
 }
@@ -504,19 +504,8 @@ fn retire_all(ended: impl IntoIterator<Item = Ended>) {
         }
         ready
     };
-    let_go(ready);
+    drop(ready);
 }
-
-/// Lets go ended views and sets off the record/submit thread on bursts (#889).
-fn let_go(ready: Vec<Ended>) {
-    if ready.len() >= REAPED_FROM {
-        crate::host::reap_now(0, ready);
-    } else {
-        drop(ready);
-    }
-}
-
-const REAPED_FROM: usize = 32;
 
 /// Ended views and sets waiting past which [`retire`] says so once.
 const WAITING_MOST: usize = 1 << 16;
@@ -561,7 +550,7 @@ impl Live {
             order.ready()
         };
         self.0 = 0;
-        let_go(ready);
+        drop(ready);
     }
 }
 
@@ -1369,17 +1358,6 @@ pub(crate) fn take(r: &Record, live: &Live) -> Got {
     }
 }
 
-/// Whether `view` (a placed buffer view) lies inside the title's per-frame graphics heap.
-pub(super) fn per_frame(view: &View) -> bool {
-    let Some((start, end)) = range(view) else {
-        return false;
-    };
-    with_mine(|m| {
-        m.begin();
-        within(&m.heap, start, end)
-    })
-}
-
 /// The staged view record `r` names, if there is one now; none made. For
 /// the list `live`, as [`take`].
 pub(crate) fn find(r: &Record, live: &Live) -> Option<Taken> {
@@ -1940,19 +1918,11 @@ thread_local! {
             heap: Vec::new(),
             heap_told: u64::MAX,
         }));
-        MINES.lock().unwrap_or_else(|e| e.into_inner()).push(Arc::downgrade(&mine));
+        let mut mines = MINES.lock().unwrap_or_else(|e| e.into_inner());
+        mines.retain(|w| w.strong_count() > 0);
+        mines.push(Arc::downgrade(&mine));
         mine
     };
-}
-
-impl Drop for Mine {
-    fn drop(&mut self) {
-        if !self.slots.is_empty()
-            && let Some(heap) = heap()
-        {
-            heap.free.lock().unwrap_or_else(|e| e.into_inner()).append(&mut self.slots);
-        }
-    }
 }
 
 /// `f` with the calling thread's own locked (by that thread, and by the
@@ -2209,16 +2179,15 @@ pub(crate) fn sweep() {
         drop(unindexed);
     }
     // Threads that make views of per-frame memory no more: their sets end.
-    let mines = {
-        let mut registered = MINES.lock().unwrap_or_else(|e| e.into_inner());
-        let mut live = Vec::new();
-        registered.retain(|weak| {
-            if let Some(mine) = weak.upgrade() {
-                live.push(mine);
+    let mines: Vec<Arc<Mutex<Mine>>> = {
+        let mut list = MINES.lock().unwrap_or_else(|e| e.into_inner());
+        let mut live = Vec::with_capacity(list.len());
+        list.retain(|w| match w.upgrade() {
+            Some(m) => {
+                live.push(m);
                 true
-            } else {
-                false
             }
+            None => false,
         });
         live
     };

@@ -65,8 +65,8 @@ opt-level = 2
 
 [profile.release]
 debug = "line-tables-only"
-# Across crates: every title call enters `larp-hle` and crosses into
-# `larp-gpu`, and without this nothing is inlined over that line.
+# Whole-program Fat LTO + single codegen unit for maximum cross-crate inlining
+# across `larp-hle` <-> `larp-gpu` <-> `larp-shader` hot calls.
 lto = "fat"
 codegen-units = 1
 

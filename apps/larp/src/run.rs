@@ -41,6 +41,9 @@ pub fn run(
     // pipeline (`larp_gpu::pipeline`, "wait for every pipeline").
     if let Some(heartbeat) = larp_loader::watchdog_heartbeat(image.base(), &prepared.original_hash) {
         larp_hle::modules::d3d12x::feed_watchdog_at(heartbeat);
+        // And from a stall watcher while a wait of ours is open
+        // (`LARP_FEED_ON_STALL=report|1`, cnf-extras; unset: nothing).
+        larp_hle::stallfeed::our_waits_from(larp_hle::stallfeed::layer_waits);
         larp_hle::stallfeed::start(heartbeat);
     }
     quiet_title_watchdog(image.base(), &prepared.original_hash);
@@ -101,6 +104,9 @@ pub fn run(
         inner: &resolver,
         dlls: &dlls,
     };
+    // The title's Bink exports go through the movie skipper when
+    // LARP_SKIP_BINK / LARP_SKIP_INTRO ask for it (bound as before otherwise).
+    let with_dlls = larp_hle::modules::bink::SkipMovies { inner: &with_dlls };
     let show = |name: &str, report: BindReport| {
         println!(
             "bound          {name}: {} hle, {} host, {} title, {} missing",
@@ -122,33 +128,58 @@ pub fn run(
         println!("not executing (pass --execute to start the title)");
         return Ok(());
     }
-    // Native PlayStation button prompts (Cross / Circle / Square / Triangle / L1-R2 / Touchpad):
-    // enabled automatically when a PlayStation pad is connected or LARP_PROMPTS=playstation
-    // (set LARP_PROMPTS=xbox to keep Xbox prompts).
+    // Button prompts (after gamingwithhomie/larp dfb445b01): PlayStation symbols (Cross / Circle /
+    // Square / Triangle / L1-R2 / Touchpad) or PC keyboard key caps.
+    //   LARP_PROMPTS=auto (default): PlayStation symbols if a DualSense/DS4 pad is connected
+    //   LARP_PROMPTS=playstation|ps|dualsense: PlayStation symbols
+    //   LARP_PROMPTS=keys|keycaps|keyboard|kb: keyboard key caps
+    //   LARP_PROMPTS=xbox: the stock Xbox prompts
     {
+        use larp_game::prompts::Style;
         let prompts_env = std::env::var("LARP_PROMPTS").ok();
-        let env_lc = prompts_env.as_deref().map(|s| s.trim().to_ascii_lowercase());
-        let want_ps = match env_lc.as_deref() {
-            Some("xbox") => false,
-            Some("playstation" | "ps" | "dualsense") => true,
-            _ => larp_hle::modules::gameinput::playstation_pad_present(),
+        let style = match prompts_env.as_deref().map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+            Some("xbox") => None,
+            Some("playstation" | "ps" | "dualsense") => Some(Style::PlayStation),
+            Some("keys" | "keycaps" | "keyboard" | "kb") => Some(Style::KeyCaps),
+            _ if larp_hle::modules::gameinput::playstation_pad_present() => Some(Style::PlayStation),
+            _ => None,
         };
-        if want_ps && let Some(b) = build {
-            match unsafe {
-                larp_game::prompts::hook::install(&image, b.key_prompts, larp_game::prompts::Style::PlayStation)
-            } {
-                Ok(()) => println!("prompts        PlayStation symbols: hook placed"),
-                Err(refused) => println!("prompts        PlayStation symbols: {refused}"),
+        if let Some(style) = style
+            && let Some(b) = build
+        {
+            let label = match style {
+                Style::PlayStation => "PlayStation symbols",
+                Style::KeyCaps => "Keyboard key caps",
+            };
+            // Key caps name the keys controls.ini binds (else the stand-in pad's).
+            if style == Style::KeyCaps
+                && let Some(keys) = larp_hle::modules::gameinput::prompt_keys()
+            {
+                larp_game::prompts::use_bound_keys(keys);
+            }
+            // SAFETY: the mapped image of this build, before the title runs.
+            match unsafe { larp_game::prompts::hook::install(&image, b.key_prompts, style) } {
+                Ok(()) => println!("prompts        {label}: hook placed"),
+                Err(refused) => println!("prompts        {label}: {refused}"),
             }
         }
         larp_hle::modules::gameinput::install_dualsense_triggers();
     }
-    // Reserve a low-4 GiB virtual cushion before the host GPU driver initializes.
-    larp_hle::modules::xmem::reserve_low4g_cushion();
     // Which processors title threads run on, before anything starts one.
     larp_hle::modules::placement::start();
     // The settings file before the hooks that read it.
     larp_hle::settings::load(larp_hle::runtime::title().settings_file());
+    // An output wider than 16:9 (2560x1080, 3440x1440, 5120x1440, a monitor's
+    // own size) is made the title's own display mode (gamingwithhomie/larp
+    // 8e0097f14, there for 3440x1440 alone); 16:9 sizes go as before.
+    if let Some(res) = larp_hle::settings::output_size()
+        && larp_hle::settings::wider_than_16_9(res)
+    {
+        // SAFETY: the mapped image is live and no title thread has started.
+        unsafe { crate::hooks::ultrawide_output(&hash, image.base(), res)? };
+        let _ = larp_core::NATIVE_OUTPUT.set(res);
+        println!("resolution     native SDR display mode {}x{}", res.0, res.1);
+    }
     larp_loader::report_crashes();
     larp_loader::log_crashes_to(temp.with_file_name("crashes.log"));
     larp_hle::modules::kernel::report_host_aborts();
@@ -162,8 +193,8 @@ pub fn run(
     bvh_builder(&image, &hash)?;
     crate::hooks::constant_uploads(&hash, image.base());
     crate::hooks::audio_mix_unlock(&hash, image.base());
-    crate::hooks::range_allocator(&hash, image.base());
     crate::hooks::capacities(&hash, image.base());
+    crate::hooks::range_allocator(&hash, image.base());
     crate::pieces::install(&hash, image.base()).map_err(anyhow::Error::msg)?;
     crate::hooks::stream_pager(&hash, image.base(), stream_budget.map(|mb| mb << 20)).map_err(anyhow::Error::msg)?;
     crate::mips::install(&hash, image.base()).map_err(anyhow::Error::msg)?;
@@ -183,6 +214,7 @@ pub fn run(
     crate::hooks::view_pool_free(&hash, image.base());
     crate::hooks::stream_band_choice(&hash, image.base());
     crate::hooks::settings(&hash, image.base());
+    crate::hooks::first_person(&hash, image.base());
     crate::hooks::rain_height_range(&hash, image.base());
     crate::copyback::install(&hash, image.base()).map_err(anyhow::Error::msg)?;
     #[cfg(feature = "diagnostics")]
@@ -191,6 +223,20 @@ pub fn run(
     crate::hooks::speech(&hash, image.base());
     crate::hooks::video_planes(&hash, image.base());
     crate::heap_events::heap_events(&hash, image.base());
+    // Last of the hooks in the title's code, so that its byte checks see
+    // what every other hook left: the record-set guard
+    // (`LARP_RECSET_GUARD=report|1`, cnf-extras; unset: nothing is changed).
+    // Only for the build the hook tables know; every byte relied on is
+    // compared first and nothing is placed on a difference.
+    // SAFETY: the image is mapped at its base, its size in bytes, and no
+    // title code runs yet.
+    unsafe {
+        larp_hle::recguard::install(
+            image.base(),
+            image.info().size_of_image as usize,
+            larp_game::hooks::hooks(&hash).is_some(),
+        )
+    };
     let late = LateDlls {
         host: resolver.host.clone(),
         title_dir: title_dir.to_owned(),
@@ -252,11 +298,11 @@ fn bvh_builder(image: &larp_loader::LoadedImage, hash: &str) -> Result<()> {
 }
 
 /// Unless `LARP_UPSCALER=off`: the title's FidelityFX upscaler is answered
-/// by DLSS or FSR (`larp_gpu::dlss`, `larp_gpu::fsr`): the four
+/// by DLSS, FSR or DittoSR (`larp_gpu::dlss`, `larp_gpu::fsr`): the four
 /// FidelityFX imports go to the layer and the title's upscaler pick is
 /// detoured to the FidelityFX path. Everything is checked first (the build's
-/// hooks, the imports, NGX and AMD's runtime on the host device); each of
-/// the two missing is said, and with neither the title is left as it is.
+/// hooks, the imports, NGX, AMD's runtime and DittoSR's on the host device);
+/// each one missing is said, and with none the title is left as it is.
 fn dlss(hash: &str, image: &larp_loader::LoadedImage) -> Result<()> {
     use larp_hle::dlss;
     if !dlss::wanted() {
@@ -283,7 +329,12 @@ fn dlss(hash: &str, image: &larp_loader::LoadedImage) -> Result<()> {
     }
     // Each upscaler readied by itself: one missing leaves the other.
     let mut ready = false;
-    for (upscaler, name, prepared) in [(dlss::DLSS, "DLSS", dlss::prepare()), (dlss::FSR, "FSR", larp_hle::fsr::prepare())] {
+    let (amd, ditto) = (larp_hle::ffx::Library::Amd, larp_hle::ffx::Library::Ditto);
+    for (upscaler, name, prepared) in [
+        (dlss::DLSS, "DLSS", dlss::prepare()),
+        (dlss::FSR, "FSR", larp_hle::fsr::prepare(amd)),
+        (dlss::DITTO, "DittoSR", larp_hle::fsr::prepare(ditto)),
+    ] {
         match prepared {
             Ok(line) => {
                 println!("dlss           {name}: {line}");
@@ -296,7 +347,7 @@ fn dlss(hash: &str, image: &larp_loader::LoadedImage) -> Result<()> {
         }
     }
     if !ready {
-        not_used("neither DLSS nor FSR is there");
+        not_used("neither DLSS, FSR nor DittoSR is there");
         return Ok(());
     }
     // The imports first: only the FidelityFX path calls them, and it is not
@@ -377,6 +428,8 @@ impl LateDlls {
                     inner: &old,
                     dlls: &new,
                 };
+                // As at startup: Bink imports of DLLs loaded later too.
+                let resolver = larp_hle::modules::bink::SkipMovies { inner: &resolver };
                 for (name, dll) in &new {
                     println!(
                         "title dll      {name} at {:#x} (loaded by the title)",

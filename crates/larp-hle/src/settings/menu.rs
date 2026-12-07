@@ -7,7 +7,7 @@
 
 use std::time::{Duration, Instant};
 
-use larp_game::settings::{Page, When};
+use larp_game::settings::{Page, Target, When};
 use larp_gpu::overlay::{self, Band, Panel, Row, Span, Tone};
 
 use super::{Pick, QUEUED, State, file, save, state};
@@ -22,6 +22,8 @@ pub const BACK: u32 = 0x20;
 pub const PREV_PAGE: u32 = 0x40;
 pub const NEXT_PAGE: u32 = 0x80;
 pub const TOGGLE: u32 = 0x100;
+/// Not the menu's: F7 (`LARP_FIRST_PERSON_KEY`) switches the `first_person` option, menu open or not.
+pub const FIRST_PERSON: u32 = 0x200;
 
 const DIRECTIONS: u32 = UP | DOWN | LEFT | RIGHT;
 /// A direction held repeats after this, then this often.
@@ -53,8 +55,8 @@ pub(super) struct Menu {
     held: u32,
     /// The direction repeating and when it repeats next.
     repeat: Option<(u32, Instant)>,
-    /// Closed, and the title gets nothing until released (bounded at 400 ms so stick-drift never traps input).
-    swallow_until: Option<Instant>,
+    /// Closed, and the title gets nothing until all is let go.
+    swallow: bool,
     /// A line for the next panel (a refused change).
     note: Option<String>,
 }
@@ -88,23 +90,30 @@ pub fn input(held: u32, anything: bool) -> bool {
     };
     let pressed = held & !s.menu.held;
     s.menu.held = held;
+    if pressed & FIRST_PERSON != 0
+        && let Some(o) = s.opts.iter().position(|o| o.def.target == Target::FirstPerson)
+    {
+        // Its choices are off, on.
+        change(s, o, Some(usize::from(!crate::firstperson::on())));
+        if s.menu.open {
+            show(s);
+        }
+    }
     if pressed & TOGGLE != 0 {
         if s.menu.open {
             close(s);
         } else {
             s.menu.open = true;
-            s.menu.swallow_until = None;
+            s.menu.swallow = false;
             show(s);
         }
         return true;
     }
     if !s.menu.open {
-        if let Some(until) = s.menu.swallow_until {
-            if anything && Instant::now() < until {
-                return true;
-            }
-            s.menu.swallow_until = None;
+        if s.menu.swallow && anything {
+            return true;
         }
+        s.menu.swallow = false;
         return false;
     }
     let now = Instant::now();
@@ -135,7 +144,7 @@ fn close(s: &mut State) {
     s.menu.edit = None;
     s.menu.repeat = None;
     s.menu.note = None;
-    s.menu.swallow_until = Some(Instant::now() + Duration::from_millis(400));
+    s.menu.swallow = true;
     overlay::hide();
 }
 
@@ -277,11 +286,7 @@ fn show(s: &State) {
     let at = s.menu.cursor[page].min(list.len().saturating_sub(1));
     let top = s.menu.top[page];
     let mut rows = Vec::new();
-    let mut title = vec![
-        span(1, "SHADDER", Tone::Fixed),
-        span(9, "v7.0", Tone::Dim),
-        span(15, "Settings", Tone::Heading),
-    ];
+    let mut title = vec![span(1, "Settings", Tone::Heading)];
     let mut column = 46;
     for (i, name) in ["Picture", "Untested"].iter().enumerate() {
         let tone = if i == page { Tone::Value } else { Tone::Dim };
