@@ -41,7 +41,7 @@ IMPORTANT:
     2. Pick your hardware preset:
          - 6 GB Laptop (RTX 3060 / 4050) [Recommended Default]:
              Console: series-s | Resolution: 1920x1080 | Upscaler: DLSS Balanced
-             DLSS Preset: M (K auto-used for DLAA) | Stream Budget: 2400 MB
+             DLSS Preset: K (clean, no green/red outlines) | Stream Budget: 2400 MB
              Frame Gen: FSR 3.1.6 2x (HUD-less, smooth recovery pacer)
              Sharpening: CAS (0.3) + ChromaScrub | Shadows: Soft Low / BVH Low
          - 8 GB GPU (RTX 3070 / 4060 / RX 7600):
