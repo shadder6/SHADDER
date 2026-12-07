@@ -47,7 +47,10 @@ const DEFAULT_EVERY: u64 = 60;
 /// Looks after which a view found new is said to be mapped late.
 const LOOKS: u32 = 5;
 /// Available memory under which views are taken out again, in MB.
-const DEFAULT_LOW_MB: u64 = 3072;
+/// Shadder v6.7 (from dilih 1.2.2): 0 by default (opt-in via
+/// LARP_DRIVER_CACHE_PRESSURE_MB) because periodic re-trimming every 60s
+/// caused multi-second driver page-in hangs on 16 GB laptops.
+const DEFAULT_LOW_MB: u64 = 0;
 const PIECE: usize = 64 << 20;
 
 /// Seconds between looks, 0 for none.
@@ -138,6 +141,9 @@ fn run(every: u64) {
                     mb(after),
                 );
             }
+        }
+        if looks >= LOOKS && low_mb == 0 {
+            break;
         }
     }
 }

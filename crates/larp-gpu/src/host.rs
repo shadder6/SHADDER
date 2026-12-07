@@ -13742,6 +13742,17 @@ fn switch_borderless(hwnd: HWND) {
             tracing::debug!("Alt+Enter: the window is back as it was");
             return;
         }
+        // Shadder v6.7 (from Gimzzy v3.0.0): restore a maximized or minimized
+        // window to normal placement before applying borderless fullscreen so
+        // the monitor-sized rect and restored window frame stay accurate.
+        if windows::Win32::UI::WindowsAndMessaging::IsZoomed(hwnd).as_bool()
+            || windows::Win32::UI::WindowsAndMessaging::IsIconic(hwnd).as_bool()
+        {
+            let _ = windows::Win32::UI::WindowsAndMessaging::ShowWindow(
+                hwnd,
+                windows::Win32::UI::WindowsAndMessaging::SW_RESTORE,
+            );
+        }
         let mut placement = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
         let mut monitor = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
         if GetWindowPlacement(hwnd, &mut placement).is_err()
@@ -13813,7 +13824,7 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
             CLASS,
-            w!("SHADDER v6.6"),
+            w!("SHADDER v6.7"),
             WS_OVERLAPPEDWINDOW | WS_VISIBLE,
             CW_USEDEFAULT,
             CW_USEDEFAULT,

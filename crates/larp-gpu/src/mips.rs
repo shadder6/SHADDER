@@ -1735,6 +1735,16 @@ impl Store {
         let finished = crate::host::finished();
         self.going.retain(|&(started, at, _)| finished < started || frame < at + GOING_FRAMES);
         let going: u64 = self.going.iter().map(|g| g.2).sum();
+        // Shadder v6.7 (from GWH 1.2.2 / Gimzzy v3.0.0): enforce a dynamic
+        // hard ceiling on kept streamed-out mip textures (target / 24, clamped
+        // 128..512 MiB, overrideable via LARP_KEPT_MIPS_MB) so stale textures
+        // never bloat 6 GB cards even before overall VRAM crosses target.
+        let ceiling = kept_ceiling(f.target());
+        while self.kept_bytes > ceiling {
+            if self.drop_oldest(frame).is_none() {
+                break;
+            }
+        }
         let asked = (f.used + f.reserve()).saturating_sub(f.target());
         if asked == 0 {
             return;
@@ -1764,6 +1774,22 @@ impl Store {
         self.evicted.push(s);
         Some(bytes)
     }
+}
+
+/// Dynamic hard ceiling for kept streamed-out mip textures: `target / 24`
+/// clamped to 128..512 MiB (~196 MiB on a 6 GB RTX 3060), overrideable via
+/// `LARP_KEPT_MIPS_MB` (0 = unlimited).
+fn kept_ceiling(target: u64) -> u64 {
+    static OVERRIDE: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+    if let Some(bytes) = *OVERRIDE.get_or_init(|| {
+        std::env::var("LARP_KEPT_MIPS_MB")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .map(|mb| if mb == 0 { u64::MAX } else { mb << 20 })
+    }) {
+        return bytes;
+    }
+    (target / 24).clamp(128 << 20, 512 << 20)
 }
 
 /// The bytes of the kept textures (`crate::hostmem`'s line), under the

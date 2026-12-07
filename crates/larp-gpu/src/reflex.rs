@@ -392,13 +392,29 @@ fn mark(api: Backend, frame: u64, kind: Kind) {
     }
 }
 
+/// Opt-in `LARP_REFLEX_SLEEP=skip` (from Gimzzy v3.0.0 / MackarelGhost):
+/// keeps Reflex markers active for DLSS-G while skipping the pre-tick driver
+/// sleep (cuts 15ms+ controller pacing spikes on some NVIDIA setups).
+fn skip_sleep() -> bool {
+    static SKIP: OnceLock<bool> = OnceLock::new();
+    *SKIP.get_or_init(|| {
+        let on = std::env::var("LARP_REFLEX_SLEEP")
+            .ok()
+            .is_some_and(|v| v.trim().eq_ignore_ascii_case("skip"));
+        if on {
+            tracing::info!("Reflex: LARP_REFLEX_SLEEP=skip active (markers kept, pre-tick sleep skipped)");
+        }
+        on
+    })
+}
+
 /// The title's update thread is about to run a game tick: the driver's
 /// sleep, then the simulation of a new frame begins.
 pub fn tick_begin() {
     let Some(api) = api() else { return };
     // Numbered first: Streamline's sleep is for the frame about to begin.
     let frame = number();
-    {
+    if !skip_sleep() {
         let _zone = larp_tracy::zone!("Reflex: the driver's sleep before the game tick");
         let before = Instant::now();
         let slept_ok = match api {

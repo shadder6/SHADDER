@@ -369,6 +369,16 @@ unsafe extern "C" fn log_message(kind: u32, message: *const c_char) {
     // SAFETY: Streamline's terminated message, for the call.
     let text = unsafe { CStr::from_ptr(message) }.to_string_lossy();
     let text = text.trim_end();
+    // Shadder v6.7 (from POLSKAGUROM 1.1.0): deduplicate repeated Streamline
+    // warnings/errors (e.g. vsyncState.cpp RSYNC spam under NVCP VSync/G-SYNC).
+    if kind == 1 || kind == 2 {
+        static SEEN: OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+        let set = SEEN.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()));
+        let mut guard = set.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if guard.len() < 256 && !guard.insert(text.to_owned()) {
+            return;
+        }
+    }
     match kind {
         2 => tracing::error!("Streamline: {text}"),
         1 => tracing::warn!("Streamline: {text}"),

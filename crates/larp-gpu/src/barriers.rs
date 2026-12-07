@@ -436,11 +436,19 @@ impl Global {
     /// alone, and NO_ACCESS is no global barrier's.
     fn global_takes(&self) -> bool {
         let [before, after] = self.access;
-        if before == ACCESS_COMMON || after == ACCESS_COMMON {
-            return after == ACCESS_COMMON && before != ACCESS_NO_ACCESS;
-        }
         if before == ACCESS_NO_ACCESS || after == ACCESS_NO_ACCESS {
             return false;
+        }
+        if before == ACCESS_COMMON {
+            return after == ACCESS_COMMON;
+        }
+        if after == ACCESS_COMMON {
+            // `AccessAfter = COMMON` on a global barrier is rejected by D3D12
+            // (id 1331: "would require a layout transition") whenever
+            // `AccessBefore` carries a texture access bit outside `LAYOUT_COMMON`
+            // (`LAYOUTS[0]`), such as `DEPTH_STENCIL_WRITE` or `RENDER_TARGET`.
+            let textures = before & LAYOUTS.iter().fold(0, |all, l| all | l);
+            return textures & !LAYOUTS[0] == 0;
         }
         let textures = (before | after) & LAYOUTS.iter().fold(0, |all, l| all | l);
         LAYOUTS.iter().any(|layout| textures & !layout == 0)
