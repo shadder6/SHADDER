@@ -43,7 +43,6 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
-use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -649,11 +648,27 @@ enum Job {
     Created,
 }
 
+const MAX_WRITER_BYTES: u64 = 128 << 20;
+const MAX_WRITER_JOBS: usize = 1024;
+static WRITER_BYTES: AtomicU64 = AtomicU64::new(0);
+static WRITER_SKIPPED: AtomicU64 = AtomicU64::new(0);
+
+fn reserve_bytes(counter: &AtomicU64, bytes: u64, limit: u64) -> bool {
+    counter
+        .fetch_update(Relaxed, Relaxed, |used| used.checked_add(bytes).filter(|&total| total <= limit))
+        .is_ok()
+}
+
 /// Publishes the blob for this process and, when scoped, for later runs.
 fn keep(store: &Store, name: &str, blob: Arc<[u8]>, replace: bool) {
     let mut pending = store.pending.lock().unwrap_or_else(|e| e.into_inner());
-    pending.insert(name.to_owned(), blob.clone());
+    let earlier = pending.insert(name.to_owned(), blob.clone());
     let Some(dir) = &store.entries else { return };
+    let bytes = blob.len() as u64;
+    if !reserve_bytes(&WRITER_BYTES, bytes, MAX_WRITER_BYTES) {
+        WRITER_SKIPPED.fetch_add(1, Relaxed);
+        return;
+    }
     COUNTS.queue_peak.fetch_max(COUNTS.queue.fetch_add(1, Relaxed) + 1, Relaxed);
     if !send(Job::Entry {
         dir: dir.clone(),
@@ -662,7 +677,13 @@ fn keep(store: &Store, name: &str, blob: Arc<[u8]>, replace: bool) {
         blob,
         replace,
     }) {
-        pending.remove(name);
+        if let Some(earlier) = earlier {
+            pending.insert(name.to_owned(), earlier);
+        } else {
+            pending.remove(name);
+        }
+        WRITER_BYTES.fetch_sub(bytes, Relaxed);
+        WRITER_SKIPPED.fetch_add(1, Relaxed);
         COUNTS.queue.fetch_sub(1, Relaxed);
     }
 }
@@ -674,13 +695,14 @@ fn forget(pending: &Pending, name: &str, blob: &Arc<[u8]>) {
         pending.remove(name);
     }
     COUNTS.queue.fetch_sub(1, Relaxed);
+    WRITER_BYTES.fetch_sub(blob.len() as u64, Relaxed);
 }
 
 /// Sends `job` to the writer, started on first use; whether it went.
 fn send(job: Job) -> bool {
-    static WRITER: OnceLock<Option<Mutex<Sender<Job>>>> = OnceLock::new();
+    static WRITER: OnceLock<Option<Mutex<std::sync::mpsc::SyncSender<Job>>>> = OnceLock::new();
     let writer = WRITER.get_or_init(|| {
-        let (sender, jobs) = channel::<Job>();
+        let (sender, jobs) = std::sync::mpsc::sync_channel::<Job>(MAX_WRITER_JOBS);
         let spawned = std::thread::Builder::new().name("larp-pipeline-blobs".into()).spawn(move || {
             // Below the title's threads and ours that it waits for.
             // SAFETY: a plain call on our own thread.
@@ -711,7 +733,7 @@ fn send(job: Job) -> bool {
     });
     writer
         .as_ref()
-        .is_some_and(|sender| sender.lock().unwrap_or_else(|e| e.into_inner()).send(job).is_ok())
+        .is_some_and(|sender| sender.lock().unwrap_or_else(|e| e.into_inner()).try_send(job).is_ok())
 }
 
 /// Writes the entry named `name` (the writer's thread): to a temporary

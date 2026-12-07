@@ -1,9 +1,9 @@
 @echo off
 setlocal enabledelayedexpansion
-title SHADDER v6.5 - Offline Pipeline Precompiler
+title SHADDER v7.0 - Offline Pipeline Precompiler
 
 echo ====================================================================
-echo   SHADDER v6.5 - Offline Shader ^& Pipeline Precompiler
+echo   SHADDER v7.0 - Offline Shader ^& Pipeline Precompiler
 echo ====================================================================
 echo.
 echo   This pre-builds all GTA 6 shader/pipeline blobs onto your SSD
@@ -70,7 +70,6 @@ set "LARP_SHARPEN_MODE=cas"
 set "LARP_ALIAS_SHARE=1"
 set "LARP_RT_FAST_TRACE=1"
 set "LARP_FILLED_LEVELS=1"
-set "LARP_DRIVER_CACHE_TRIM=1"
 
 "%ENGINE%" precompile --jobs %JOBS%
 

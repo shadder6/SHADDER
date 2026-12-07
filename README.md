@@ -23,9 +23,10 @@
 - **FSR 3.1.6 default frame generation, better paced (`dlssfg.rs`, `frame.rs`):** FSR stays the default (HUD-less MVFG and DLSS-G are switchable live in F10). FSR's frame-time input now uses DelusionFix's tested 8-67 ms clamp, generated frames are paced with a 250 us spin lead, the frame clock uses a hybrid `precise_sleep`, and interpolation is skipped only across true hitches (over 60 ms *and* well above the recent step, or over 140 ms) so steady 50-60 ms frames keep their generated frames and one-off spikes do not smear behind cars.
 - **Visual fixes (`NIS_Scaler.h`, `sharpen.rs`, `dlss.rs`):** neon green/red outlines on dusk/night water, docks and wires are removed by a linear-HDR negative-lobe ChromaScrub in front of the sharpener (AMD CAS at 0.2 by default, NIS available with `LARP_SHARPEN_MODE=nis`). DLSS now never receives NaN/Inf jitter, motion-vector scale, pre-exposure or frame delta (from larp-dilih 1.2.3).
 - **Console-like look restored:** the launcher no longer forces `lod_scale = 0.75` / `grass_lod = 0.75` (the title's own LOD scale is used); the swap chain is sized from the title's largest plane again (4K UI plane), as in v6.5, so the interface is crisp and the map/pause menus compose as before. `LARP_NATIVE_SWAPCHAIN=1` keeps the swap chain at the picture's size (about 100 MB less VRAM, softer interface).
-- **Driving stutter killers (`slotfree.rs`, `watch.rs`, `barriers.rs`, `resource.rs`):** cursor-indexed slot freeing, zero-alloc write-watch/VEH fast paths, global D3D12 barrier deduplication, bounded per-thread placed-texture cache (`LARP_TEXTURE_AT_CACHE`).
+- **Driving & scheduling stutter killers (`slotfree.rs`, `watch.rs`, `barriers.rs`, `resource.rs`, `recordside.rs`, `placement.rs`):** cursor-indexed slot freeing, zero-alloc write-watch/VEH fast paths, global D3D12 barrier deduplication, bounded per-thread placed-texture cache (`LARP_TEXTURE_AT_CACHE`), and render/recording thread priority & wakeup-boost protection (`LARP_RECORD_SIDE`, `LARP_PRIORITY_BOOST`) from Gimzzy v3.0.0 / dilih 1.2.3.
+- **CPU frame-overhead reductions (`host.rs`, `query.rs`, `blobs.rs`, `dstorage.rs`):** doubled in-flight GPU completion queue (`LATE_MOST=512` from `project-luna` to eliminate frame-drain waits), lock-free closed-query fast exit (~7,500 skipped mutex locks/frame from `DelusionFix 1.5.2`), thread-local scratch buffer reuse in DirectStorage decompression (`dstorage.rs`), and bounded pipeline-blob writer queue (`blobs.rs`).
 - **6/8/12 GB VRAM and RAM stability (`drivercache.rs`, `mips.rs`, `descriptor/stage.rs`, `cardmem.rs`):** no more 1-minute driver-cache re-trim hang, kept-mip ceiling (about 196 MiB on 6 GB cards), exited-thread staging-slot leak fix, 12 GB alias-pool sharing.
-- **Whole-Program Fat LTO + AVX2 BCPack + zero-stutter F9 HUD + GTA VI window/taskbar icon + offline `Precompile-Pipelines.cmd`.
+- **Whole-Program Fat LTO + AVX2 BCPack + zero-stutter F9 HUD + GTA VI window/taskbar icon + fixed offline `Precompile-Pipelines.cmd`** (removed `LARP_DRIVER_CACHE_TRIM=1` so pre-compilation completes cleanly).
 
 ### Also included (carried from v6.6/v6.7, all cache-neutral)
 - Upstream PR #554 DLSS-G ghosting fix and Streamline log de-duplication (`dlssfg.rs`, `streamline.rs`); HUD-less MVFG with HDR10 PQ + NaN/div-by-zero hardening (`mvfg.rs`, `mvfg.hlsl`).
@@ -62,10 +63,11 @@ Output binary: `Shadder.exe`.
 
 SHADDER v7.0 builds upon the open-source LARP ecosystem and community optimizations from:
 - **Upstream LARP / CNF** (GPL-3.0)
-- **DropItLikeItsHot** (`RicerBoy/DropItLikeItsHot` v1.2)
-- **POLSKAGUROM** (`polackangry/POLSKAGUROM` v1.0.0)
-- **DelusionFix** (`DelusionalWizard/DelusionFix` v1.3.4)
-- **gamingwithhomie/larp** (`gamingwithhomie/larp` v1.2.0)
-- **Gimzzy**
+- **DropItLikeItsHot** (`RicerBoy/DropItLikeItsHot` v1.2.3)
+- **POLSKAGUROM** (`polackangry/POLSKAGUROM` v1.1.0)
+- **DelusionFix** (`DelusionalWizard/DelusionFix` v1.5.2)
+- **project-luna** (`ScikuVRC/project-luna`)
+- **gamingwithhomie/larp** (`gamingwithhomie/larp` v1.2.2)
+- **Gimzzy** (v3.0.0)
 
 See [CREDITS.md](CREDITS.md) and [LICENSE](LICENSE) (GNU General Public License v3.0) for full details.

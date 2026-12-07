@@ -1,5 +1,5 @@
 ===============================================================================
-  SHADDER v6.3 — HOW TO PLAY & SETUP GUIDE
+  SHADDER v7.0 — HOW TO PLAY & SETUP GUIDE
 ===============================================================================
 
 IMPORTANT:
@@ -40,24 +40,25 @@ IMPORTANT:
     1. Click Browse and select your `game_scarlett_master.exe`.
     2. Pick your hardware settings:
          - 6 GB Laptop (RTX 3060 / 4050):
-             Console: series-s | Resolution: 1920x1080 | DLSS Preset: K
-             Ray Tracing: reduced (keeps RTGI lighting, cuts heavy RT shadows)
-             Stream Budget: 1800 MB | Frame Gen: FSR 2x (HUD-less)
+             Console: series-s | Resolution: 1920x1080 | Upscaler: DLSS
+             DLSS Preset: K | Ray Tracing: reduced (keeps RTGI, cuts heavy RT shadows)
+             Stream Budget: 1800 MB | Frame Gen: FSR 3.1.6 (HUD-less, default)
+             Sharpening: CAS (0.2) + ChromaScrub
          - 8 GB GPU (RTX 3070 / 4060 / RX 7600):
              Console: series-s | Resolution: 1920x1080 | Ray Tracing: full
-             Stream Budget: 2400 MB
+             Frame Gen: FSR 3.1.6 (HUD-less) | Stream Budget: 2400 MB
          - 12 GB+ GPU (RTX 4070+ / 50 Series):
              Console: series-x | Resolution: 1440p or 4K | Ray Tracing: full
-             Stream Budget: default
+             Frame Gen: FSR 3.1.6 or DLSS-G | Stream Budget: default
     3. Click PLAY.
 
 -------------------------------------------------------------------------------
-3. WHAT TO EXPECT ON FIRST LAUNCH (PIPELINE COMPILATION)
+3. WHAT TO EXPECT ON FIRST LAUNCH & OFFLINE SHADER PRE-COMPILATION
 -------------------------------------------------------------------------------
   DO NOT PANIC OR CLOSE THE GAME ON FIRST LAUNCH!
 
   - When the game opens for the very first time, you will see a dark screen
-    with a pink/cyan `SHADDER v6.3 Pipelines` progress bar at the top and
+    with a pink/cyan `SHADDER v7.0 Pipelines` progress bar at the top and
     `ACCOUNT PICKER (Y) / PLAYER (A)` at the bottom right.
   - While this initial warmup bar is running, CONTROLLER & KEYBOARD INPUT IS
     INTENTIONALLY HELD (you cannot click or press A/Enter yet). This prevents
@@ -70,9 +71,22 @@ IMPORTANT:
   - BRIEF IN-GAME PIPELINE BARS (e.g., `12 / 45` at the top of the screen):
     When you drive into a brand-new neighborhood, interior, or shop for the
     very first time, a small bar may appear briefly while SHADDER compiles that
-    new area's shaders in the background and saves them to `cache\`.
+    new area's shaders in the background and saves them to `cache-v4\`.
     Every area you visit is cached permanently — once compiled, you will never
     have to wait for it again, and future game launches load in ~30 seconds!
+
+  OPTIONAL — PRE-COMPILE ALL SHADERS BEFOREHAND (ZERO IN-GAME COMPILE STUTTER):
+    Want zero pipeline compilation stutters while driving into new areas?
+    Follow these 4 steps once:
+      1. Launch the game through `Shadder.exe` once until it reaches the title
+         screen (this creates `shadder-config.ini` and `created-pipelines.bin`),
+         then close the game completely.
+      2. Double-click `Precompile-Pipelines.cmd` inside your SHADDER folder.
+      3. It auto-detects your GPU/system RAM, picks a safe worker thread count,
+         and compiles pipelines offline into `cache-v4\pipelines\`.
+         (Note: You can close it anytime with Ctrl+C and resume later — already
+         cached pipelines are skipped.)
+      4. When finished, launch `Shadder.exe` normally and play stutter-free!
 
 -------------------------------------------------------------------------------
 4. IN-GAME HOTKEYS & CONTROLS
@@ -102,15 +116,15 @@ IMPORTANT:
   - Red VRAM bar / stutters on 6 GB GPU:
       In Shadder.exe, set `Ray Tracing = reduced`, `Stream Budget = 1800`,
       and `DLSS Preset = K` (or `E` for maximum speed on RTX 20/30).
-  - Green outlines on dark water/edges:
+  - Green outlines or trailing behind vehicles:
       Avoid DLSS Preset M on RTX 20/30 cards; use Preset K or E with CAS
-      sharpening (default in SHADDER v6.3).
+      sharpening (default in SHADDER v7.0, paired with FSR 3.1.6 Frame Gen).
   - Crash on startup (`WaterTarget` / exit `-1073740791`):
       Make sure Windows Graphics Settings forces `engine-v4\shadder-v4-engine.exe`
       to your dedicated High Performance GPU (not integrated graphics).
   - Logs:
-      Every launch writes a diagnostic log to `logs\shadder-v4-play.log`.
+      Every launch writes a diagnostic log inside `logs\` (`shadder-v7.0-*.log`).
 
 ===============================================================================
-  Enjoy SHADDER v6.3!
+  Enjoy SHADDER v7.0!
 ===============================================================================

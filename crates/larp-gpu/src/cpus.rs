@@ -243,6 +243,7 @@ pub fn threads(pool: Pool) -> usize {
 
 /// "this process: 8 cores / 16 threads (all alike, SMT); kept 1 core to
 /// submit, 4 for the title; pools by the PC: pipelines 12, wide 4, ...".
+/// The host's CPU topology and thread counts.
 fn line() -> String {
     let budget = Budget::of(this_pc());
     let pools = Pool::ALL
@@ -267,6 +268,24 @@ fn line() -> String {
             "as before (LARP_THREADS_AUTO=0)"
         }
     )
+}
+
+/// The slow cores of `cores` (every efficiency class but the fastest) within
+/// `allowed`; `None` where all are of one class or that leaves none or all.
+fn slow_of(cores: &[(u8, u64)], allowed: u64) -> Option<u64> {
+    let fastest = cores.iter().map(|c| c.0).max()?;
+    let slow = cores.iter().filter(|c| c.0 != fastest).fold(0u64, |all, c| all | c.1) & allowed;
+    (slow != 0 && slow != allowed).then_some(slow)
+}
+
+/// A hybrid PC's slow cores (E-cores) within the process's processors, as a
+/// mask; `None` on a PC whose cores are all of one class.
+pub fn slow_cores() -> Option<usize> {
+    static SLOW: OnceLock<Option<usize>> = OnceLock::new();
+    *SLOW.get_or_init(|| {
+        let allowed = process_mask().0 as u64;
+        slow_of(&system_cores()?, if allowed == 0 { u64::MAX } else { allowed }).map(|m| m as usize)
+    })
 }
 
 /// Each core's efficiency class and processors (group 0), from
