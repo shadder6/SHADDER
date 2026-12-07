@@ -721,17 +721,32 @@ fn pooled(n: usize) -> Vec<u8> {
 /// Returns a snapshot buffer to the pool: at most 8 kept, the largest, and
 /// of those the largest one and the next ones up to `KEPT` bytes in all.
 fn give_back(v: Vec<u8>) {
-    const KEPT: usize = 512 << 20;
-    let mut pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
-    pool.push(v);
-    pool.sort_by_key(|v| std::cmp::Reverse(v.capacity()));
-    pool.truncate(8);
-    let (mut seen, mut total) = (0, 0usize);
-    pool.retain(|v| {
-        seen += 1;
-        total = total.saturating_add(v.capacity());
-        seen == 1 || total <= KEPT
-    });
+    const KEPT: usize = 64 << 20;
+    if v.capacity() > KEPT {
+        drop(v);
+        return;
+    }
+    let mut dropped = Vec::new();
+    {
+        let mut pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
+        pool.push(v);
+        pool.sort_by_key(|v| std::cmp::Reverse(v.capacity()));
+        if pool.len() > 8 {
+            dropped.extend(pool.drain(8..));
+        }
+        let (mut seen, mut total) = (0, 0usize);
+        let mut i = 0;
+        while i < pool.len() {
+            seen += 1;
+            total = total.saturating_add(pool[i].capacity());
+            if seen == 1 || total <= KEPT {
+                i += 1;
+            } else {
+                dropped.push(pool.swap_remove(i));
+            }
+        }
+    }
+    drop(dropped);
 }
 
 const NOT_WATCHED: u8 = 2;

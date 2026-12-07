@@ -3949,11 +3949,8 @@ uint index_of(uint k) {
     }
     return ib.Load(ibias + 4u * k);
 }
-float3 placed(float3 p) {
+float3 placed(float3 p, float4 r0, float4 r1, float4 r2) {
     if (transform == 0u) return p;
-    float4 r0 = asfloat(tf.Load4(tbias));
-    float4 r1 = asfloat(tf.Load4(tbias + 16u));
-    float4 r2 = asfloat(tf.Load4(tbias + 32u));
     return float3(dot(r0.xyz, p) + r0.w, dot(r1.xyz, p) + r1.w, dot(r2.xyz, p) + r2.w);
 }
 [numthreads(64, 1, 1)]
@@ -3963,11 +3960,17 @@ void main(uint3 id : SV_DispatchThreadID) {
         outb.Store(4u + 4u * geometry, first);
         if (geometry + 1u == geometries) outb.Store(8u + 4u * geometry, first + triangles);
     }
+    float4 r0 = 0.0, r1 = 0.0, r2 = 0.0;
+    if (transform != 0u) {
+        r0 = asfloat(tf.Load4(tbias));
+        r1 = asfloat(tf.Load4(tbias + 16u));
+        r2 = asfloat(tf.Load4(tbias + 32u));
+    }
     uint area = 4u * (geometries + 2u);
     for (uint t = id.x; t < triangles; t += threads) {
-        float3 p0 = placed(vertex(index_of(3u * t)));
-        float3 p1 = placed(vertex(index_of(3u * t + 1u)));
-        float3 p2 = placed(vertex(index_of(3u * t + 2u)));
+        float3 p0 = placed(vertex(index_of(3u * t)), r0, r1, r2);
+        float3 p1 = placed(vertex(index_of(3u * t + 1u)), r0, r1, r2);
+        float3 p2 = placed(vertex(index_of(3u * t + 2u)), r0, r1, r2);
         uint at = area + 36u * (first + t);
         outb.Store3(at, asuint(p0));
         outb.Store3(at + 12u, asuint(p1));

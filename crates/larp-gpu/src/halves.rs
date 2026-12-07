@@ -143,11 +143,17 @@ pub(crate) enum N {
     Unhandled,
 }
 const COUNTS: usize = 8;
+#[cfg(feature = "diagnostics")]
 static COUNT: [AtomicU64; COUNTS] = [const { AtomicU64::new(0) }; COUNTS];
 
+#[cfg(feature = "diagnostics")]
 pub(crate) fn add(n: N, by: u64) {
     COUNT[n as usize].fetch_add(by, Relaxed);
 }
+
+#[cfg(not(feature = "diagnostics"))]
+#[inline(always)]
+pub(crate) fn add(_: N, _: u64) {}
 
 /// Half places looked at, by the format of their view (0: none, or not a
 /// typed buffer view; 255: 255 and above), since the start.

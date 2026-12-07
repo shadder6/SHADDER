@@ -58,6 +58,7 @@ mod rrdecode;
 pub mod ffx;
 pub mod fsr;
 mod fsrfg;
+mod mvfg;
 pub(crate) mod hudless;
 pub mod capture;
 pub mod console;

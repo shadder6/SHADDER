@@ -330,7 +330,7 @@ mod sampler {
                     band: Band::Plain,
                     spans: vec![
                         span(0, "SHADDER", Tone::Fixed),
-                        span(8, "v6.5", Tone::Dim),
+                        span(8, "v6.6", Tone::Dim),
                         right("F10 / F11".to_owned(), Tone::Dim),
                     ],
                 },
@@ -384,7 +384,7 @@ mod sampler {
             // (`crate::cardmem`) and the budget, then that memory by the
             // layer's pools ([`memory`]); and the PC's memory shared with
             // the card once it is used.
-            rows.push(line("RAM", format!("{:.1} GB", gb(crate::host::private_resident())), Tone::Value));
+            rows.push(line("RAM", format!("{:.1} GB", gb(crate::host::private_bytes())), Tone::Value));
             if let Some(g) = crate::host::host().and_then(|h| h.video_memory_groups()) {
                 let over = |group: [u64; 4]| if group[1] > group[0] { Tone::Fixed } else { Tone::Value };
                 let target = crate::cardmem::figures().map_or(g[0][0], |f| f.target());

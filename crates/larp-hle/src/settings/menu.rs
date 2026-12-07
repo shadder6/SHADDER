@@ -279,7 +279,7 @@ fn show(s: &State) {
     let mut rows = Vec::new();
     let mut title = vec![
         span(1, "SHADDER", Tone::Fixed),
-        span(9, "v6.5", Tone::Dim),
+        span(9, "v6.6", Tone::Dim),
         span(15, "Settings", Tone::Heading),
     ];
     let mut column = 46;
