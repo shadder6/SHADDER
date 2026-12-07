@@ -77,6 +77,7 @@ fn build() -> &'static [u8; 32] {
         // in `SWITCHES` below see only what the environment says.
         hash.update(&[
             u8::from(larp_shader::emit::host_uses_wave32()),
+            u8::from(larp_shader::emit::host_nvidia()),
             u8::from(larp_shader::emit::bvh_fences()),
             u8::from(larp_shader::emit::loop_exit()),
             u8::from(larp_shader::emit::join_edges()),

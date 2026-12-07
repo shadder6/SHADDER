@@ -55,11 +55,13 @@ fn find_mfg_dll() -> Option<PathBuf> {
         // Beside larp.exe, as the launcher says (also the proxy `load_winmm` loads).
         candidates.push(bin_dir.join("winmm.dll"));
         candidates.push(bin_dir.join("mfg").join("winmm.dll"));
+        candidates.push(bin_dir.join("mfg").join("MFGUnlocker.dll"));
+        candidates.push(bin_dir.join("mfg").join("version.dll"));
         if let Some(root) = bin_dir.parent() {
             candidates.push(root.join("mfg").join("winmm.dll"));
+            candidates.push(root.join("mfg").join("MFGUnlocker.dll"));
+            candidates.push(root.join("mfg").join("version.dll"));
         }
-        // GIMZZY's larp build's layout.
-        candidates.push(bin_dir.join("mfg").join("MFGUnlocker.dll"));
     }
     if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
         candidates.push(local.join("larp").join("mfg").join("winmm.dll"));

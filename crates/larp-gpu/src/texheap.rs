@@ -72,9 +72,9 @@ unsafe extern "C" {
     fn larp_d3d12ma_spares(heaps: *mut c_void, count: u64);
 }
 
-/// The size of a heap of the pools': 64 MiB on 10+ GiB cards, 32 MiB on low-VRAM (6/8 GB) cards.
+/// The size of a heap of the pools': 64 MiB on 10+ GiB cards, 16 MiB (8 MiB small 4K, 32 MiB RT/DS) on low-VRAM (6/8 GB) cards.
 pub(crate) const BLOCK: u64 = 64 << 20;
-const BLOCK_LOW_VRAM: u64 = 32 << 20;
+const BLOCK_LOW_VRAM: u64 = 16 << 20;
 
 pub(crate) fn block_size() -> u64 {
     static SIZE: OnceLock<u64> = OnceLock::new();

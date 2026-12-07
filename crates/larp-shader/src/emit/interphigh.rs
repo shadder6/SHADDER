@@ -57,15 +57,14 @@ impl InterpHigh {
 /// when it is none of the known ones (then off).
 fn parse(v: Option<&str>) -> (InterpHigh, Option<String>) {
     let Some(v) = v else {
-        return (InterpHigh::Live, None);
+        return (InterpHigh::Off, None);
     };
     let v = v.trim().to_ascii_lowercase();
     match v.as_str() {
-        "" => (InterpHigh::Live, None),
-        "0" | "off" => (InterpHigh::Off, None),
+        "" | "0" | "off" => (InterpHigh::Off, None),
         "report" => (InterpHigh::Report, None),
         "1" | "on" => (InterpHigh::Live, None),
-        _ => (InterpHigh::Live, Some(v)),
+        _ => (InterpHigh::Off, Some(v)),
     }
 }
 
@@ -177,13 +176,13 @@ mod tests {
     use super::{InterpHigh, parse};
 
     #[test]
-    fn the_switch_parses_or_defaults_live() {
-        assert_eq!(parse(None).0, InterpHigh::Live);
+    fn the_switch_parses_or_stays_off() {
+        assert_eq!(parse(None).0, InterpHigh::Off);
         assert_eq!(parse(Some("0")).0, InterpHigh::Off);
         assert_eq!(parse(Some(" Report ")).0, InterpHigh::Report);
         assert_eq!(parse(Some("1")).0, InterpHigh::Live);
         let (mode, unknown) = parse(Some("yes"));
-        assert_eq!(mode, InterpHigh::Live);
+        assert_eq!(mode, InterpHigh::Off);
         assert_eq!(unknown.as_deref(), Some("yes"));
     }
 }

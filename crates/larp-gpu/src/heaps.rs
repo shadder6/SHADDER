@@ -57,11 +57,23 @@ use windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC;
 use windows::core::{GUID, HRESULT, IUnknown, Interface};
 
 /// A heap's size, and the largest buffer cut from one (larger ones are
-/// committed, as before).
+/// committed, as before). On `< 10 GiB` low-VRAM cards (6/8 GB), smaller
+/// 32 MiB heaps cut unused slab overhead in `ray tracing` and `geometry pieces`
+/// by ~300–450 MB with no visual change.
 const HEAP: u64 = 128 << 20;
 const MOST: u64 = 32 << 20;
+const HEAP_LOW_VRAM: u64 = 32 << 20;
+const MOST_LOW_VRAM: u64 = 16 << 20;
 /// What a buffer is placed on (`D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT`).
 const STEP: u64 = 64 << 10;
+
+fn heap_size() -> u64 {
+    if crate::cardmem::low_vram() { HEAP_LOW_VRAM } else { HEAP }
+}
+
+fn most_size() -> u64 {
+    if crate::cardmem::low_vram() { MOST_LOW_VRAM } else { MOST }
+}
 
 /// Where a buffer's memory is and how it is reached.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -87,6 +99,8 @@ impl Kind {
 
 struct Heap {
     heap: ID3D12Heap,
+    /// Total bytes of this heap (`heap_size()` when created).
+    size: u64,
     /// Free pieces: offset to length, none touching another.
     free: BTreeMap<u64, u64>,
     /// Their bytes.
@@ -95,7 +109,7 @@ struct Heap {
 
 impl Heap {
     fn empty(&self) -> bool {
-        self.free_bytes == HEAP
+        self.free_bytes == self.size
     }
 }
 
@@ -197,7 +211,8 @@ fn take(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
         CUT[kind as usize].fetch_add(len, Ordering::Relaxed);
         note_grown(kind);
     }
-    let desc = heap_desc(kind);
+    let size = heap_size();
+    let desc = heap_desc(kind, size);
     let mut heap: Option<ID3D12Heap> = None;
     let began = (ahead_mode() != 0).then(|| (std::time::Instant::now(), crate::frame::current()));
     // SAFETY: plain creation.
@@ -215,14 +230,14 @@ fn take(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
         }
         return None;
     };
-    crate::made::at("heap of placed buffers", HEAP);
-    crate::hostmem::heap_of_pieces(kind.place(), HEAP);
+    crate::made::at("heap of placed buffers", size);
+    crate::hostmem::heap_of_pieces(kind.place(), size);
     crate::host::name(&heap, || "a heap of placed buffers".into());
     let mut free = BTreeMap::new();
-    if HEAP > len {
-        free.insert(len, HEAP - len);
+    if size > len {
+        free.insert(len, size - len);
     }
-    let made = Heap { heap: heap.clone(), free, free_bytes: HEAP - len };
+    let made = Heap { heap: heap.clone(), size, free, free_bytes: size - len };
     let mut pools = pools();
     let pool = &mut pools[kind as usize];
     let number = match pool.heaps.iter().position(Option::is_none) {
@@ -239,10 +254,10 @@ fn take(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
     Some((heap, number, 0))
 }
 
-/// The description of a heap of `kind` (all [`HEAP`] long).
-fn heap_desc(kind: Kind) -> D3D12_HEAP_DESC {
+/// The description of a heap of `kind` (`size` bytes long).
+fn heap_desc(kind: Kind, size: u64) -> D3D12_HEAP_DESC {
     D3D12_HEAP_DESC {
-        SizeInBytes: HEAP,
+        SizeInBytes: size,
         Properties: match kind {
             Kind::Card => D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() },
             Kind::Upload => D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_UPLOAD, ..Default::default() },
@@ -309,7 +324,7 @@ fn put_back(kind: usize, heap: usize, mut at: u64, mut len: u64) {
     // Dropped outside the lock: the host's release of the heap.
     if let Some(h) = released {
         let place = if kind == Kind::Card as usize { crate::hostmem::Place::Card } else { crate::hostmem::Place::Pc };
-        crate::hostmem::heap_of_pieces_gone(place, HEAP);
+        crate::hostmem::heap_of_pieces_gone(place, h.size);
         COUNT[3].fetch_add(1, Ordering::Relaxed);
         drop(h);
     }
@@ -391,7 +406,7 @@ pub(crate) fn buffer(
     flags: D3D12_RESOURCE_FLAGS,
 ) -> Option<ID3D12Resource> {
     let len = size.max(1).next_multiple_of(STEP);
-    if len > MOST {
+    if len > most_size() {
         return None;
     }
     let (heap, number, at) = take(device, kind, len)?;
@@ -494,7 +509,7 @@ impl Drop for Tiles {
 /// of a heap of `kind` for `pool`, with no buffer in it; `None` where it is larger or no heap
 /// has room and none can be made.
 pub(crate) fn tiles(device: &ID3D12Device, kind: Kind, pool: crate::hostmem::Pool, len: u64) -> Option<Tiles> {
-    if len == 0 || !len.is_multiple_of(STEP) || len > MOST {
+    if len == 0 || !len.is_multiple_of(STEP) || len > most_size() {
         return None;
     }
     let (heap, number, at) = take(device, kind, len)?;
@@ -583,7 +598,7 @@ static IDLE_MAX: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
 static PLAY: [[[AtomicU64; 3]; 4]; 2] = [const { [const { [const { AtomicU64::new(0) }; 3] }; 4] }; 2];
 
 fn held_bytes(pool: &Pool) -> u64 {
-    pool.heaps.iter().flatten().count() as u64 * HEAP
+    pool.heaps.iter().flatten().map(|h| h.size).sum()
 }
 
 fn warm() -> bool {
@@ -630,7 +645,7 @@ static GREW: Mutex<[[u64; 2]; 4]> = Mutex::new([[0; 2]; 4]);
 /// The kind's line ([`AHEAD_LOW`]).
 fn line(kind: Kind) -> u64 {
     let rate = RATE[kind as usize].load(Ordering::Relaxed);
-    (rate * LEAD_MS / 1000).clamp(AHEAD_LOW, 2 * HEAP)
+    (rate * LEAD_MS / 1000).clamp(AHEAD_LOW, 2 * heap_size())
 }
 
 /// Empty heaps a kind keeps: two if it grew twice in [`GREW_TWICE_MS`] or
@@ -642,7 +657,7 @@ fn spares(kind: usize) -> usize {
     let [a, b] = GREW.lock().unwrap_or_else(|e| e.into_inner())[kind];
     let now = ms_now();
     let twice = a != 0 && b != 0 && now.saturating_sub(a.min(b)) < GREW_TWICE_MS;
-    let base = if twice || RATE[kind].load(Ordering::Relaxed) * LEAD_MS / 1000 > HEAP { 2 } else { 1 };
+    let base = if twice || RATE[kind].load(Ordering::Relaxed) * LEAD_MS / 1000 > heap_size() { 2 } else { 1 };
     if kind == Kind::Card as usize && crate::cardmem::low_vram() { base.min(1) } else { base }
 }
 
@@ -714,7 +729,7 @@ fn ahead_mode() -> u8 {
             tracing::info!(
                 "LARP_HEAP_AHEAD={}: makes of {} MiB heaps of placed buffers counted by kind and thread{}",
                 if m == 1 { "report" } else { "1" },
-                HEAP >> 20,
+                heap_size() >> 20,
                 if m == 2 {
                     format!(
                         "; the next heap made ahead on a worker when a kind's free room falls under its line (its use over {LEAD_MS} ms, {} MB to two heaps) with fewer empty heaps than its spares (two for a kind that grew twice in a minute); one making of a kind at a time (card heaps under the card target)",
@@ -903,11 +918,12 @@ fn ahead_make(kind: Kind) -> bool {
             return false;
         }
     }
-    if kind == Kind::Card && !crate::cardmem::may_grow(HEAP) {
+    let size = heap_size();
+    if kind == Kind::Card && !crate::cardmem::may_grow(size) {
         ahead_add(kind, A_REFUSED, 1);
         return false;
     }
-    if kind == Kind::Upload && HELD[Kind::Upload as usize].load(Ordering::Relaxed) * HEAP + HEAP > upload_bound() {
+    if kind == Kind::Upload && HELD[Kind::Upload as usize].load(Ordering::Relaxed) * size + size > upload_bound() {
         return false;
     }
     // A take of this kind making one now: that one serves.
@@ -921,7 +937,7 @@ fn ahead_make(kind: Kind) -> bool {
     };
     note_grown(kind);
     let Some(host) = crate::host::host() else { return false };
-    let desc = heap_desc(kind);
+    let desc = heap_desc(kind, size);
     let mut heap: Option<ID3D12Heap> = None;
     let began = std::time::Instant::now();
     let from = crate::frame::current();
@@ -931,13 +947,13 @@ fn ahead_make(kind: Kind) -> bool {
     let Some(heap) = made.ok().and(heap) else { return false };
     ahead_add(kind, A_AHEAD, 1);
     ahead_add(kind, A_AHEAD + 1, began.elapsed().as_nanos() as u64);
-    crate::made::at("heap of placed buffers", HEAP);
-    crate::hostmem::heap_of_pieces(kind.place(), HEAP);
+    crate::made::at("heap of placed buffers", size);
+    crate::hostmem::heap_of_pieces(kind.place(), size);
     crate::host::name(&heap, || "a heap of placed buffers (made ahead)".into());
     let mut free = BTreeMap::new();
-    free.insert(0, HEAP);
+    free.insert(0, size);
     LAST_AHEAD.lock().unwrap_or_else(|e| e.into_inner())[kind as usize] = (heap.as_raw() as usize, now, 0);
-    let made = Heap { heap, free, free_bytes: HEAP };
+    let made = Heap { heap, size, free, free_bytes: size };
     let mut pools = pools();
     let pool = &mut pools[kind as usize];
     match pool.heaps.iter().position(Option::is_none) {
@@ -954,12 +970,13 @@ fn ahead_make(kind: Kind) -> bool {
 fn upload_prestock() {
     let want = upload_stock() as u64;
     let Some(host) = crate::host::host() else { return };
+    let size = heap_size();
     for _ in 0..want {
         let held = {
             let pools = pools();
             held_bytes(&pools[Kind::Upload as usize])
         };
-        if held / HEAP >= want || held + HEAP > upload_bound() {
+        if held / size >= want || held + size > upload_bound() {
             break;
         }
         let _making = {
@@ -970,7 +987,7 @@ fn upload_prestock() {
             m[Kind::Upload as usize] = true;
             MakingGuard(Kind::Upload as usize)
         };
-        let desc = heap_desc(Kind::Upload);
+        let desc = heap_desc(Kind::Upload, size);
         let mut heap: Option<ID3D12Heap> = None;
         let began = std::time::Instant::now();
         // SAFETY: plain creation.
@@ -978,12 +995,12 @@ fn upload_prestock() {
         let Some(heap) = made.ok().and(heap) else { break };
         PRESTOCK.fetch_add(1, Ordering::Relaxed);
         PRESTOCK_NS.fetch_add(began.elapsed().as_nanos() as u64, Ordering::Relaxed);
-        crate::made::at("heap of placed buffers", HEAP);
-        crate::hostmem::heap_of_pieces(Kind::Upload.place(), HEAP);
+        crate::made::at("heap of placed buffers", size);
+        crate::hostmem::heap_of_pieces(Kind::Upload.place(), size);
         crate::host::name(&heap, || "a heap of placed buffers (upload, stocked at start)".into());
         let mut free = BTreeMap::new();
-        free.insert(0, HEAP);
-        let made = Heap { heap, free, free_bytes: HEAP };
+        free.insert(0, size);
+        let made = Heap { heap, size, free, free_bytes: size };
         let mut pools = pools();
         let pool = &mut pools[Kind::Upload as usize];
         match pool.heaps.iter().position(Option::is_none) {
@@ -1062,7 +1079,7 @@ fn ahead_line(exit: bool) {
         "heap ahead (LARP_HEAP_AHEAD={}) {}: heaps of {} MiB {}; longest on demand {:.3} ms; upload heaps stocked at start {} ({:.1} ms), kept while held is at most {} MB",
         if ahead_mode() == 2 { "1" } else { "report" },
         if exit { "at exit, the whole run" } else { "the last 5 s" },
-        HEAP >> 20,
+        heap_size() >> 20,
         if parts.is_empty() { "none made".to_string() } else { parts.join("; ") },
         longest as f64 / 1e6,
         PRESTOCK.load(Ordering::Relaxed),

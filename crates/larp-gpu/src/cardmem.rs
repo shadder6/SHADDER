@@ -129,7 +129,8 @@ impl Figures {
     /// the budget, between [`RESERVE_LEAST`] and [`RESERVE_MOST`]; `LARP_CARD_RESERVE_MB`
     /// in its place where set ([`reserve_switch`]).
     pub(crate) fn reserve(&self) -> u64 {
-        reserve_switch().unwrap_or_else(|| (self.budget / 16).clamp(RESERVE_LEAST, RESERVE_MOST))
+        let least = if self.budget < LOW_VRAM_UNDER { RESERVE_LEAST_LOW_VRAM } else { RESERVE_LEAST };
+        reserve_switch().unwrap_or_else(|| (self.budget / 16).clamp(least, RESERVE_MOST))
     }
 }
 
@@ -171,6 +172,7 @@ fn reserve_mb_parses_in_range_only() {
 const MARGIN_LEAST: u64 = 256 << 20;
 /// The bounds of [`Figures::reserve`].
 const RESERVE_LEAST: u64 = 256 << 20;
+const RESERVE_LEAST_LOW_VRAM: u64 = 128 << 20;
 const RESERVE_MOST: u64 = 1 << 30;
 
 /// How long figures are held when no frame begins (a load).
@@ -230,7 +232,7 @@ pub(crate) const SPARES_TIGHT: usize = 2;
 /// target once a frame.
 pub(crate) fn spare_blocks(figures: Option<Figures>) -> usize {
     match figures {
-        Some(f) if f.used <= f.target() => SPARES_ROOM,
+        Some(f) if f.used <= f.target() && f.budget >= LOW_VRAM_UNDER => SPARES_ROOM,
         _ => SPARES_TIGHT,
     }
 }
@@ -410,7 +412,7 @@ pub(crate) fn line(a: &crate::hostmem::Account, kept: u64) -> String {
     let heaps = crate::texheap::blocks().map_or(String::new(), |[blocks, pooled, all, spare]| {
         format!(
             "; the streamed textures' heaps: {blocks} of {} MB, {spare} of them empty and kept, {} MB in heaps of one texture",
-            mb(crate::texheap::BLOCK),
+            mb(crate::texheap::block_size()),
             mb(all.saturating_sub(pooled))
         )
     });
@@ -478,10 +480,10 @@ mod tests {
     }
 
     #[test]
-    fn a_small_card_follows_its_own_target() {
+    fn a_small_card_caps_spares_tightly() {
         let f = figures(4 * GB, 3 * GB);
         assert!(3 * GB < f.unwrap().target());
-        assert_eq!(spare_blocks(f), SPARES_ROOM);
+        assert_eq!(spare_blocks(f), SPARES_TIGHT);
         assert_eq!(spare_blocks(figures(4 * GB, 4 * GB - (200 << 20))), SPARES_TIGHT);
     }
 }

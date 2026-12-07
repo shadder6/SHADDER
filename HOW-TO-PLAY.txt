@@ -41,25 +41,36 @@ IMPORTANT:
     2. Pick your hardware preset:
          - 6 GB Laptop (RTX 3060 / 4050) [Recommended Default]:
              Console: series-s | Resolution: 1920x1080 | Upscaler: DLSS Balanced
-             DLSS Preset: K (clean, no green/red outlines) | Stream Budget: 2400 MB
-             Frame Gen: FSR 3.1.6 2x (HUD-less, smooth recovery pacer)
+             DLSS Preset: K (clean, no green/red outlines) | Stream Budget: 2200 MB
+             Frame Gen: MVFG 2x (zero car-driving trail) or DLSS + MFG-Unlocker
              Sharpening: CAS (0.3) + ChromaScrub | Shadows: Soft Low / BVH Low
          - 8 GB GPU (RTX 3070 / 4060 / RX 7600):
              Console: series-s | Resolution: 1920x1080 | Upscaler: DLSS Balanced
-             Stream Budget: 2800 MB | Frame Gen: FSR 3.1.6 2x | Sharpening: CAS (0.3)
+             Stream Budget: 2600 MB | Frame Gen: MVFG 2x (or DLSS-G) | Sharpening: CAS (0.3)
          - 12 GB+ GPU (RTX 4070+ / 50 Series):
              Console: series-x | Resolution: 1440p or 4K | Upscaler: DLSS Quality
-             Frame Gen: FSR 3.1.6 or DLSS-G | Stream Budget: default
+             Frame Gen: MVFG 2x or DLSS-G | Stream Budget: default
     3. Click PLAY.
+
+  OPTIONAL — MFG-UNLOCKER FOR RTX 20 / 30 DLSS FRAME GEN (USER-SUPPLIED):
+    SHADDER does NOT ship third-party MFG-Unlocker DLLs. If you have your own
+    MFG-Unlocker (`MFGUnlocker.dll`, `winmm.dll`, or `version.dll`) and NVIDIA
+    Streamline DLLs in `engine-v4\streamline` (or `sdk\streamline`):
+      1. Drop your MFG-Unlocker DLL into `engine-v4\mfg\MFGUnlocker.dll`
+         (or leave `version.dll` beside `game_scarlett_master.exe`).
+      2. In `Shadder.exe`, set `Frame Generation = dlss` and click PLAY.
+      3. `Shadder.exe` auto-enables `LARP_MFG_UNLOCKER=1` + Streamline DLSS-G.
+         Press `Backspace` in-game to open the MFG-Unlocker overlay menu.
 
 -------------------------------------------------------------------------------
 3. WHAT TO EXPECT ON FIRST LAUNCH & OFFLINE SHADER PRE-COMPILATION
 -------------------------------------------------------------------------------
   DO NOT PANIC OR CLOSE THE GAME ON FIRST LAUNCH!
 
-  - SHADDER Reloaded uses `larp-dilih 1.2.3`'s updated shader translator
-    (with wave32 shadow fixes and `LARP_INTERP_HIGH_HALF=1`), so it creates its
-    own clean cache directory inside `cache-v4\pipelines\blobs-...`.
+  - SHADDER Reloaded uses `larp-dilih 1.2.3`'s clean shader translator plus
+    PR #2811's NVIDIA stale user-data fix (`USER_ZERO`, eliminating black and
+    flickering objects on RTX 20/30/40/50 GPUs), so it creates its own clean
+    cache directory inside `cache-v4\pipelines\blobs-...`.
   - When the game opens for the first time, you will see a dark screen with a
     pipeline progress bar at the top and `ACCOUNT PICKER (Y) / PLAYER (A)` at
     the bottom right. Input is intentionally held while core shaders warm up.
@@ -105,9 +116,12 @@ IMPORTANT:
 6. QUICK TROUBLESHOOTING
 -------------------------------------------------------------------------------
   - Red VRAM bar / stutters on 6 GB GPU:
-      In Shadder.exe, keep `Stream Budget = 2400` (or `2000` for max headroom),
-      `Console = series-s`, `DLSS = balanced` (or `performance`), and
-      `Frame Gen = fsr 2x`.
+      In Shadder.exe, keep `Stream Budget = 2200` (or `2000` for max headroom),
+      `Sparse RT Positions = 192`, `Console = series-s`, `DLSS = balanced`
+      (or `performance`), and `Frame Gen = mvfg 2x` (or `dlss` with MFG-Unlocker).
+  - Black top/bottom borders on 16:10 laptops:
+      SHADDER Reloaded now fills your screen edge-to-edge by default. If you
+      prefer strict 16:9 letterboxing, add `LARP_LETTERBOX=1` in Extra Switches.
   - Want maximum native FPS on 6 GB laptops:
       Try `Output Resolution = 1664x936` or `CPU Boost = max_fps` (`0.75` LOD)
       in Shadder.exe — keeps crisp CAS visuals while cutting GPU load ~25%.

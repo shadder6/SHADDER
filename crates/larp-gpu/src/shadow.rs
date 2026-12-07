@@ -230,7 +230,7 @@ const CARD_LEAST: u64 = 1 << 20;
 /// The most bytes of copies in the card's memory (their "before" twins not
 /// counted: a copy shaders write takes its size twice).
 const CARD_MOST: u64 = 1024 << 20;
-const CARD_MOST_LOW_VRAM: u64 = 384 << 20;
+const CARD_MOST_LOW_VRAM: u64 = 320 << 20;
 
 fn card_most() -> u64 {
     if crate::cardmem::low_vram() { CARD_MOST_LOW_VRAM } else { CARD_MOST }
