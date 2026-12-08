@@ -46,8 +46,8 @@ IMPORTANT:
     2. Hardware presets are auto-selected for your GPU VRAM:
          - 6 GB Laptop (RTX 3060 / 4050) [Default]:
              Console: series-s | Resolution: 1920x1080 | Upscaler: DLSS Balanced
-             DLSS Preset: M (zero fast-car ghosting) | Texture Detail: 1 level down
-             Stream Budget: 2150 MB | Card Copy Slabs: 384 MB | DirectStorage: Oldest-First
+             DLSS Preset: K (cleanest shadows & zero car trails) | Texture Detail: 1 level down
+             Stream Budget: 1950 MB | Card Copy Slabs: 304 MB | DirectStorage: Oldest-First
              Frame Gen: DLSS + MFG-Unlocker (RTX 20/30) or MVFG 2x
              Sharpening: Hue-Locked CAS (0.2) + V4 EdgeFringeScrub (zero RGB outlines)
          - 8 GB GPU (RTX 3070 / 4060 / RX 7600):
@@ -115,9 +115,9 @@ IMPORTANT:
       4. On dual-GPU laptops, make sure Windows Graphics Settings assigns
          High Performance (dGPU) to `engine-v4\shadder-v4-engine.exe`.
   - Red VRAM bar or stutters on 6 GB GPU:
-      Keep `Texture Detail = 1 level down`, `Stream Budget = 2150` (or `2000`),
+      Keep `Texture Detail = 1 level down`, `Stream Budget = 1950` (or `2000`),
       `Sparse RT Positions = 192`, `Console = series-s`, `DLSS = balanced`,
-      `DLSS Preset = M`, and `Frame Gen = dlss` (with MFG Unlocker) or `mvfg 2x`.
+      `DLSS Preset = K`, and `Frame Gen = dlss` (with MFG Unlocker) or `mvfg 2x`.
   - Want maximum native FPS on 6 GB laptops:
       Try `Resolution = 1664x936` in F10 -> Picture -> Resolution (then Restart
       game from F10) or `CPU Boost = max_fps` in `Shadder.exe`.

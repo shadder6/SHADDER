@@ -28,12 +28,12 @@ Read **[HOW-TO-PLAY.txt](HOW-TO-PLAY.txt)** for `F9` / `F10` / `F11` hotkeys and
 
 ### 1. Smooth Native FPS & Anti-Stutter Engine
 - **DirectStorage Oldest-Batch-First + Costliest-First Scheduling (`dstorage.rs`):** Finishes texture streaming batches in exact ring retirement order (`LARP_DSTORAGE_ORDER=oldest`, 6 workers, 48 MB staging) so roads, buildings, and trees stream cleanly while driving fast.
-- **Zero Card-Slab Overflow Stalls (`384 MB` Card Copy Slabs + `LARP_WC_KEEP=1` 64 MB + `LARP_PIPELINE_WAIT_MS=16`):** Eliminates frame-thread `CreateCommittedResource` and `VirtualAlloc`/`Free` stutters while obeying VRAM budget caps.
+- **6 GB VRAM Survival (`1950 MB` Stream Budget + `304 MB` Card Copy Slabs + `LARP_WC_KEEP=1` 64 MB + `LARP_PIPELINE_WAIT_MS=8`):** Keeps 6 GB laptops green under `5.0 GB` VRAM with zero WDDM VRAM thrash.
 - **Zero-Visual-Risk GPU Optimizations:** Scoped buffer-copy barriers (`LARP_SCOPED_COPY_BARRIER=1`), batched legacy transitions (`LARP_BATCH_TRANSITIONS=1`), `BindFast` (`LARP_BIND_FAST=1`), `larp-reaper` background COM drops, 32-copy view cache, 85% empty texture-heap release, and Fat LTO.
 
 ### 2. Clean Console Visuals & Edge-to-Edge Fullscreen
 - **Zero RGB Night/Water Outlines:** V4 Post-Composite SDR `EdgeFringeScrub` (`postfx.rs`) + Linear-HDR `CAS` `ChromaScrub` (`sharpen.rs`).
-- **Zero Fast-Car Ghost Trails:** Uses **DLSS Preset M** (NVIDIA 2nd-gen Transformer tuned for Balanced/Performance) by default, with Preset K & E selectable.
+- **Clean Vehicle Shadows & Zero Ghosting:** Uses **DLSS Preset K** by default (cleanest shadows underneath vehicles and zero black car trails), with Preset E & M selectable.
 - **Clean Shadows & All 154 `shader-replace` Files Bundled:** Eliminates grainy vehicle shadows, 16×16 staircase shadows, and NVIDIA stale user-data flickers (`USER_ZERO`).
 - **In-Game `F10` SHADDER v9.0 Menu:** Unlocked live **Resolution** switcher, **Restart game**, and **Exit game** (cleanly wired to `lifecycle::end_title` + `WM_CLOSE` interception so Exit, Restart, Window `X`, and `Alt+F4` never hang).
 
