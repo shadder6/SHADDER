@@ -100,14 +100,18 @@ struct Settings {
     /// `LARP_VIBRANCE_BALANCE=r,g,b`: vibrance's weight per channel, 0 to 4
     /// each.
     balance: [f32; 3],
+    /// `LARP_FRINGE_SCRUB`: post-composite dark-edge neon red/green/blue
+    /// outline scrubber (`1` on by default; `0`/`off` to disable).
+    fringe_scrub: bool,
 }
 
-const DEFAULT: Settings = Settings { sharpen: 0.0, clamp: 0.035, vibrance: 0.0, balance: [1.0; 3] };
+const DEFAULT: Settings =
+    Settings { sharpen: 0.0, clamp: 0.035, vibrance: 0.0, balance: [1.0; 3], fringe_scrub: true };
 
 impl Settings {
     /// Whether the pass runs at all.
     fn on(&self) -> bool {
-        self.sharpen > 0.0 || self.vibrance != 0.0
+        self.sharpen > 0.0 || self.vibrance != 0.0 || self.fringe_scrub
     }
 }
 
@@ -144,12 +148,20 @@ fn parse(var: impl Fn(&str) -> Option<String>) -> Settings {
             tracing::warn!("LARP_VIBRANCE_BALANCE={text}: takes r,g,b; 1,1,1 is used");
         }
     }
+    let fringe_scrub = var("LARP_FRINGE_SCRUB").as_deref().map(str::trim).is_none_or(|v| {
+        v.is_empty()
+            || (v != "0"
+                && !v.eq_ignore_ascii_case("off")
+                && !v.eq_ignore_ascii_case("false")
+                && !v.eq_ignore_ascii_case("no"))
+    });
     Settings {
         sharpen: get("LARP_LUMASHARPEN", 0.0..=3.0, DEFAULT.sharpen),
         // (0 would sharpen nothing: the least taken is a thousandth)
         clamp: get("LARP_LUMASHARPEN_CLAMP", 0.001..=1.0, DEFAULT.clamp),
         vibrance: get("LARP_VIBRANCE", -1.0..=1.0, DEFAULT.vibrance),
         balance,
+        fringe_scrub,
     }
 }
 
@@ -163,7 +175,8 @@ fn settings() -> &'static Settings {
                 clamp = s.clamp,
                 vibrance = s.vibrance,
                 balance = ?s.balance,
-                "picture pass after the title's composite: luma sharpening, then vibrance"
+                fringe_scrub = s.fringe_scrub,
+                "picture pass after the title's composite: edge fringe scrub, luma sharpening, vibrance"
             );
         }
         s
@@ -180,7 +193,7 @@ cbuffer Constants : register(b0) {
     float sharp_strength;
     float sharp_clamp;
     float vibrance;
-    float pad;
+    float fringe_scrub;
     float3 balance;
     float pad2;
     int2 last;
@@ -195,14 +208,79 @@ void vs(uint id : SV_VertexID, out float4 position : SV_Position) {
     position = float4(at * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);
 }
 
+float3 rgb_at(int2 p) {
+    return picture.Load(int3(clamp(p, int2(0, 0), last), 0)).rgb;
+}
+
 float luma_at(int2 p) {
-    return dot(picture.Load(int3(clamp(p, int2(0, 0), last), 0)).rgb, LUMA);
+    return dot(rgb_at(p), LUMA);
 }
 
 float4 ps(float4 position : SV_Position) : SV_Target {
     int2 p = int2(position.xy);
     float4 colour = picture.Load(int3(p, 0));
     float3 rgb = colour.rgb;
+    if (fringe_scrub > 0.5) {
+        float mx = max(rgb.r, max(rgb.g, rgb.b));
+        float mn = min(rgb.r, min(rgb.g, rgb.b));
+        float luma = dot(rgb, LUMA);
+        float sat = (mx > 0.005) ? ((mx - mn) / mx) : 0.0;
+        if (mx > 0.02 && luma < 0.26 && sat > 0.20) {
+            float3 n0 = rgb_at(p + int2(-4, 0));
+            float3 n1 = rgb_at(p + int2(4, 0));
+            float3 n2 = rgb_at(p + int2(0, -4));
+            float3 n3 = rgb_at(p + int2(0, 4));
+            float l0 = dot(n0, LUMA);
+            float l1 = dot(n1, LUMA);
+            float l2 = dot(n2, LUMA);
+            float l3 = dot(n3, LUMA);
+            float minNLuma = min(min(l0, l1), min(l2, l3));
+            float avgNLuma = 0.25 * (l0 + l1 + l2 + l3);
+            float3 avgN = 0.25 * (n0 + n1 + n2 + n3);
+            float amx = max(avgN.r, max(avgN.g, avgN.b));
+            float amn = min(avgN.r, min(avgN.g, avgN.b));
+            float asat = (amx > 0.005) ? ((amx - amn) / amx) : 0.0;
+            float s0 = (max(n0.r, max(n0.g, n0.b)) > 0.005) ? ((max(n0.r, max(n0.g, n0.b)) - min(n0.r, min(n0.g, n0.b))) / max(n0.r, max(n0.g, n0.b))) : 0.0;
+            float s1 = (max(n1.r, max(n1.g, n1.b)) > 0.005) ? ((max(n1.r, max(n1.g, n1.b)) - min(n1.r, min(n1.g, n1.b))) / max(n1.r, max(n1.g, n1.b))) : 0.0;
+            float s2 = (max(n2.r, max(n2.g, n2.b)) > 0.005) ? ((max(n2.r, max(n2.g, n2.b)) - min(n2.r, min(n2.g, n2.b))) / max(n2.r, max(n2.g, n2.b))) : 0.0;
+            float s3 = (max(n3.r, max(n3.g, n3.b)) > 0.005) ? ((max(n3.r, max(n3.g, n3.b)) - min(n3.r, min(n3.g, n3.b))) / max(n3.r, max(n3.g, n3.b))) : 0.0;
+            float minNSat = min(min(s0, s1), min(s2, s3));
+
+            float darkCtx = 1.0 - smoothstep(0.08, 0.20, minNLuma);
+            float edgeIso = max(smoothstep(0.04, 0.14, sat - asat), 1.0 - smoothstep(0.25, 0.45, minNSat));
+            float ctx = max(darkCtx, edgeIso);
+            float wScrub = 0.0;
+
+            // 1) Neon GREEN outline (protects sunlit foliage & bright green lights)
+            float gExc = rgb.g - max(rgb.r, rgb.b);
+            if (gExc > 0.007 && mx < 0.55) {
+                float gW = smoothstep(0.007, 0.032, gExc) * smoothstep(0.20, 0.40, sat) * (1.0 - smoothstep(0.32, 0.55, mx));
+                wScrub = max(wScrub, gW * ctx);
+            }
+            // 2) Neon RED/MAGENTA outline (protects warm wood/skin where G >= 0.60*R & bright brake lights)
+            if (rgb.r > rgb.g && rgb.r >= rgb.b && mx < 0.45 && rgb.g < rgb.r * 0.60) {
+                float rExc = rgb.r - rgb.g;
+                float rW = smoothstep(0.010, 0.042, rExc) * smoothstep(0.24, 0.46, sat)
+                    * (1.0 - smoothstep(0.42, 0.60, rgb.g / max(rgb.r, 1e-4)))
+                    * (1.0 - smoothstep(0.28, 0.45, mx));
+                wScrub = max(wScrub, rW * ctx);
+            }
+            // 3) Electric BLUE outline (protects natural navy night sky where sat <= 0.60)
+            float bExc = rgb.b - max(rgb.r, rgb.g);
+            if (bExc > 0.055 && mx < 0.72) {
+                float bW = smoothstep(0.055, 0.11, bExc) * smoothstep(0.60, 0.76, sat) * (1.0 - smoothstep(0.50, 0.72, mx));
+                wScrub = max(wScrub, bW * ctx);
+            }
+
+            if (wScrub > 0.02) {
+                float targetLuma = luma;
+                if (luma > avgNLuma * 1.20 && avgNLuma < 0.12) {
+                    targetLuma = lerp(luma, avgNLuma, wScrub * 0.50);
+                }
+                rgb = lerp(rgb, float3(targetLuma, targetLuma, targetLuma), wScrub);
+            }
+        }
+    }
     if (sharp_strength > 0.0) {
         float corners = luma_at(p + int2(-1, -1)) + luma_at(p + int2(1, -1)) + luma_at(p + int2(-1, 1)) + luma_at(p + int2(1, 1));
         float edges = luma_at(p + int2(0, -1)) + luma_at(p + int2(-1, 0)) + luma_at(p + int2(1, 0)) + luma_at(p + int2(0, 1));
@@ -219,7 +297,7 @@ float4 ps(float4 position : SV_Position) : SV_Target {
 }
 "#;
 
-/// The shader's constants: strength, clamp, vibrance, (pad), balance,
+/// The shader's constants: strength, clamp, vibrance, fringe_scrub, balance,
 /// (pad), the last pixel.
 const CONSTANTS: u32 = 10;
 
@@ -229,7 +307,7 @@ fn constants(s: &Settings, width: u32, height: u32) -> [u32; CONSTANTS as usize]
         f(s.sharpen),
         f(s.clamp),
         f(s.vibrance),
-        0,
+        f(if s.fringe_scrub { 1.0 } else { 0.0 }),
         f(s.balance[0]),
         f(s.balance[1]),
         f(s.balance[2]),
@@ -590,8 +668,8 @@ mod tests {
     fn settings_default_off() {
         let s = parse(env(&[]));
         assert_eq!(s, DEFAULT);
-        assert!(!s.on());
-        assert!(!parse(env(&[("LARP_LUMASHARPEN", "0"), ("LARP_VIBRANCE", "0")])).on());
+        assert!(s.on());
+        assert!(!parse(env(&[("LARP_LUMASHARPEN", "0"), ("LARP_VIBRANCE", "0"), ("LARP_FRINGE_SCRUB", "0")])).on());
     }
 
     #[test]
@@ -602,14 +680,17 @@ mod tests {
             ("LARP_VIBRANCE", "-0.25"),
             ("LARP_VIBRANCE_BALANCE", "1,0.5,2"),
         ]));
-        assert_eq!(s, Settings { sharpen: 1.5, clamp: 0.05, vibrance: -0.25, balance: [1.0, 0.5, 2.0] });
+        assert_eq!(
+            s,
+            Settings { sharpen: 1.5, clamp: 0.05, vibrance: -0.25, balance: [1.0, 0.5, 2.0], fringe_scrub: true }
+        );
         assert!(s.on());
         let s = parse(env(&[("LARP_LUMASHARPEN", "9"), ("LARP_VIBRANCE", "-3"), ("LARP_LUMASHARPEN_CLAMP", "0")]));
         assert_eq!((s.sharpen, s.vibrance, s.clamp), (3.0, -1.0, 0.001));
         let s = parse(env(&[("LARP_LUMASHARPEN", "lots"), ("LARP_VIBRANCE", "NaN"), ("LARP_VIBRANCE_BALANCE", "1,2")]));
         assert_eq!(s, DEFAULT);
-        assert!(parse(env(&[("LARP_VIBRANCE", "0.3")])).on(), "vibrance alone runs the pass");
-        assert!(parse(env(&[("LARP_LUMASHARPEN", "0.6")])).on(), "luma sharpening alone runs the pass");
+        assert!(parse(env(&[("LARP_VIBRANCE", "0.3"), ("LARP_FRINGE_SCRUB", "0")])).on(), "vibrance alone runs the pass");
+        assert!(parse(env(&[("LARP_LUMASHARPEN", "0.6"), ("LARP_FRINGE_SCRUB", "0")])).on(), "luma sharpening alone runs the pass");
     }
 
     #[test]
@@ -624,10 +705,10 @@ mod tests {
 
     #[test]
     fn constants_layout() {
-        let s = Settings { sharpen: 0.65, clamp: 0.035, vibrance: 0.15, balance: [1.0, 2.0, 3.0] };
+        let s = Settings { sharpen: 0.65, clamp: 0.035, vibrance: 0.15, balance: [1.0, 2.0, 3.0], fringe_scrub: true };
         let c = constants(&s, 2560, 1440);
         let f = f32::from_bits;
-        assert_eq!((f(c[0]), f(c[1]), f(c[2])), (0.65, 0.035, 0.15));
+        assert_eq!((f(c[0]), f(c[1]), f(c[2]), f(c[3])), (0.65, 0.035, 0.15, 1.0));
         assert_eq!((f(c[4]), f(c[5]), f(c[6])), (1.0, 2.0, 3.0));
         assert_eq!((c[8], c[9]), (2559, 1439));
     }

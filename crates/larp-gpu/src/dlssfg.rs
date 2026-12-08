@@ -2322,14 +2322,34 @@ fn streamline_frame(
         return off(&mut earlier, &FAILED[Generator::Dlss.index()]);
     }
     let reset = inputs.reset || earlier.is_none();
-    let before = earlier.unwrap_or(view);
-    let [right, up, forward, position] = view.axes();
     let scale = |v: f32| if v == 0.0 { 1.0 } else { v };
+    // PR #554: leave camera motion to the motion vectors (which already carry it
+    // via `camera_motion_included = 1`) — passing real clip-to-prev-clip matrices
+    // counted camera motion twice and caused object-edge ghosting/color smears.
+    let identity = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
+    let (near, far) = (view.near, view.far);
+    let fov = view.fov;
+    let aspect = inputs.render[0].max(1) as f32 / inputs.render[1].max(1) as f32;
+    let y = 1.0 / (fov * 0.5).tan();
+    let x = y / aspect;
+    let infinite = !far.is_finite() || far > 1e30 || far <= near;
+    let (a, b) = match (infinite, inputs.depth_inverted) {
+        (false, false) => (far / (far - near), -near * far / (far - near)),
+        (false, true) => (near / (near - far), far * near / (far - near)),
+        (true, false) => (1.0, -near),
+        (true, true) => (0.0, near),
+    };
+    let to_clip = [[x, 0.0, 0.0, 0.0], [0.0, y, 0.0, 0.0], [0.0, 0.0, a, 1.0], [0.0, 0.0, b, 0.0]];
+    let from_clip = if b == 0.0 {
+        identity
+    } else {
+        [[1.0 / x, 0.0, 0.0, 0.0], [0.0, 1.0 / y, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0 / b], [0.0, 0.0, 1.0, -a / b]]
+    };
     let mut constants = crate::streamline::Constants::default();
-    constants.view_to_clip = single(&view.to_clip);
-    constants.clip_to_view = single(&view.from_clip);
-    constants.clip_to_prev_clip = single(&view.clip_to_clip_of(&before));
-    constants.prev_clip_to_clip = single(&before.clip_to_clip_of(&view));
+    constants.view_to_clip = to_clip;
+    constants.clip_to_view = from_clip;
+    constants.clip_to_prev_clip = identity;
+    constants.prev_clip_to_clip = identity;
     constants.jitter = inputs.jitter;
     // Streamline wants the vectors normalised (a screen's width is 1): the
     // upscaler's scale (to pixels of the vectors' texture) over that size,
@@ -2338,14 +2358,14 @@ fn streamline_frame(
         scale(inputs.vectors_scale[0]) / inputs.vectors_size[0].max(1) as f32,
         scale(inputs.vectors_scale[1]) / inputs.vectors_size[1].max(1) as f32,
     ];
-    constants.position = position;
-    constants.up = up;
-    constants.right = right;
-    constants.forward = forward;
-    constants.near = view.near;
-    constants.far = view.far;
-    constants.fov = view.fov;
-    constants.aspect = view.aspect;
+    constants.position = [0.0, 0.0, 0.0];
+    constants.up = [0.0, 1.0, 0.0];
+    constants.right = [1.0, 0.0, 0.0];
+    constants.forward = [0.0, 0.0, 1.0];
+    constants.near = near;
+    constants.far = far;
+    constants.fov = fov;
+    constants.aspect = aspect;
     constants.depth_inverted = u8::from(inputs.depth_inverted);
     constants.camera_motion_included = slfg_flag(SLFG_CAMERA, 1);
     constants.motion_vectors_3d = 0;
