@@ -1,145 +1,123 @@
 ===============================================================================
-  SHADDER v9.0 — HOW TO PLAY & SETUP GUIDE
+  SHADDER v9.0 — HOW TO PLAY & COMPLETE SETUP GUIDE
 ===============================================================================
 
 IMPORTANT:
   SHADDER does NOT include any copyrighted game files. You must supply your own
-  legal game folder containing `game_scarlett_master.exe`.
+  legally obtained game folder containing `game_scarlett_master.exe`.
 
 -------------------------------------------------------------------------------
 1. SYSTEM REQUIREMENTS
 -------------------------------------------------------------------------------
   - OS:      Windows 10 (22H2+) or Windows 11 (64-bit)
+  - Runtime: Microsoft Visual C++ 2015-2022 Redistributable (x64)
+             Download: https://aka.ms/vs/17/release/vc_redist.x64.exe
   - GPU:     DirectX 12 GPU with Enhanced Barriers & Mesh Shaders
              (NVIDIA RTX 20 / 30 / 40 / 50 Series or AMD RX 6000 / 7000+ Series)
-             Latest NVIDIA Game Ready / AMD Adrenalin driver recommended.
+             Latest NVIDIA Game Ready / AMD Adrenalin driver strongly recommended.
   - VRAM:    6 GB minimum (auto-tuned out of the box for 6 GB & 8 GB laptops!)
   - RAM:     16 GB minimum (32 GB recommended for fastest shader warmup)
-  - Storage: SSD strongly recommended (allow ~5-10 GB free for shader cache)
+  - Storage: SSD strongly recommended (~5-10 GB free for shader cache)
 
 -------------------------------------------------------------------------------
-2. FIRST-TIME SETUP (3 STEPS)
+2. FIRST-TIME SETUP (4 SIMPLE STEPS — DO NOT SKIP!)
 -------------------------------------------------------------------------------
-  STEP 1 — Install Official DLSS, FSR & Streamline Libraries (Run Once)
-    Double-click `Install-Upscalers.cmd`.
-    It downloads the official, SHA-256-verified NVIDIA DLSS, AMD FidelityFX
-    FSR 3.1.6, and NVIDIA Streamline 2.14.16 DLLs directly from NVIDIA's and
-    AMD's official GitHub repositories into `engine-v4\dlss`, `engine-v4\fsr`,
-    and `engine-v4\streamline`.
-    (TIP for RTX 20/30 laptop & desktop GPUs: ACCEPT the Streamline download!
-    Pair it with the 1-click MFG Unlocker button inside `Shadder.exe` for
-    smooth, zero-trail 2x–4x DLSS Frame Generation on RTX 20/30 cards!)
+  STEP 1 — Extract the FULL ZIP First (CRITICAL!)
+    Right-click `SHADDER-v9.0-Windows.zip` -> Extract All... to a short folder
+    path such as `C:\SHADDER` or `D:\SHADDER`.
+    DO NOT double-click `Shadder.exe` from inside WinRAR, 7-Zip, or Windows
+    Explorer's ZIP preview — the engine and shaders will not be found!
 
-  STEP 2 — Laptop / Dual-GPU Users (Automatic in SHADDER v9.0!)
-    `Shadder.exe` now automatically registers `engine-v4\shadder-v4-engine.exe`
-    and `game_scarlett_master.exe` for High Performance dGPU in Windows
-    DirectX preferences (`GpuPreference=2;`) and sets `LARP_D3D12_ADAPTER=NVIDIA`
-    on NVIDIA systems to prevent Optimus startup crashes (`0x887A0004` /
-    exit `-1073740791`).
+  STEP 2 — Install Official DLSS, FSR & Streamline Libraries (Run Once)
+    Double-click `Install-Upscalers.cmd` inside your extracted SHADDER folder.
+    - It unblocks extracted files and downloads official, SHA-256-verified
+      NVIDIA DLSS 310.9.16, AMD FidelityFX FSR 3.1.6, and NVIDIA Streamline
+      2.14.16 directly from NVIDIA's and AMD's official GitHub repos into:
+        `engine-v4\dlss`, `engine-v4\fsr`, and `engine-v4\streamline`.
+    - NVIDIA RTX 20/30 laptop & desktop tip: ACCEPT Streamline (`Y`), then use
+      the 1-click "Install / Update MFG Unlocker" button inside `Shadder.exe`
+      (Display & DLSS tab) for smooth 2x DLSS Frame Generation!
+    - AMD GPU tip: ACCEPT AMD FidelityFX FSR (`Y`). `Shadder.exe` automatically
+      selects FSR on AMD GPUs.
 
-  STEP 3 — Launch SHADDER v9.0
+  STEP 3 — Open `Shadder.exe` & Select `game_scarlett_master.exe`
     Double-click `Shadder.exe` (close any older Shadder version first).
     1. Click Browse and select your `game_scarlett_master.exe`.
-    2. Pick your hardware preset:
-         - 6 GB Laptop (RTX 3060 / 4050) [Recommended Default]:
+    2. Hardware presets are auto-selected for your GPU VRAM:
+         - 6 GB Laptop (RTX 3060 / 4050) [Default]:
              Console: series-s | Resolution: 1920x1080 | Upscaler: DLSS Balanced
-             DLSS Preset: K | World Textures: 1 level down + High Ped/Char Textures
-             Stream Budget: 2200 MB | Card Copy Slabs: 288 MB | Subrender Workers: 8
-             Frame Gen: DLSS + MFG-Unlocker (RTX 20/30) or MVFG 2x (zero car trail)
-             Sharpening: Hue-Locked CAS (0.2) + Upgraded ChromaScrub (zero night/water outlines)
+             DLSS Preset: M (zero fast-car ghosting) | Texture Detail: 1 level down
+             Stream Budget: 2150 MB | Card Copy Slabs: 384 MB | DirectStorage: Oldest-First
+             Frame Gen: DLSS + MFG-Unlocker (RTX 20/30) or MVFG 2x
+             Sharpening: Hue-Locked CAS (0.2) + V4 EdgeFringeScrub (zero RGB outlines)
          - 8 GB GPU (RTX 3070 / 4060 / RX 7600):
-             Console: series-s | Resolution: 1920x1080 | Upscaler: DLSS Balanced
-             Stream Budget: 2600 MB | Frame Gen: MVFG 2x (or DLSS-G)
-             Sharpening: Hue-Locked CAS (0.2) + Upgraded ChromaScrub
+             Console: series-s | Resolution: 1920x1080 | Stream Budget: 2600 MB
          - 12 GB+ GPU (RTX 4070+ / 50 Series):
-             Console: series-x | Resolution: 1440p or 4K | Upscaler: DLSS Quality
-             Frame Gen: DLSS-G or MVFG 2x | Stream Budget: default
+             Console: series-x | Resolution: 1440p / 4K | Stream Budget: default
     3. Click PLAY.
+    (Dual-GPU laptops are configured automatically: `Shadder.exe` pins your
+    discrete NVIDIA/AMD GPU in Windows DirectX preferences!)
 
-  1-CLICK MFG-UNLOCKER FOR RTX 20 / 30 DLSS FRAME GEN (OPTIONAL, FREE FPS BOOST!):
-    SHADDER does NOT redistribute third-party MFG-Unlocker binaries inside the
-    ZIP, so `Shadder.exe` includes a built-in 1-click verified installer:
-      1. Run `Install-Upscalers.cmd` and press `Y` for **NVIDIA Streamline**.
-      2. Open `Shadder.exe` -> **Display & DLSS** -> click
-         **"Install / Update MFG Unlocker (RTX 20/30)"**.
-      3. `Shadder.exe` downloads the latest `dashdogy/MFG-Unlocker` (MIT) from
-         GitHub, verifies BOTH the ZIP and DLL SHA-256 checksums, installs it
-         to `engine-v4\mfg\winmm.dll`, and sets `Frame Generation = dlss`.
-      4. Click **PLAY** and press **`Backspace`** in-game to open the MFG
-         Unlocker overlay (2x recommended on 6 GB laptops; zero car trail!).
-      (Manual option: you can also drop your own `MFGUnlocker.dll`, `winmm.dll`,
-      or `version.dll` into `engine-v4\mfg\` or beside `game_scarlett_master.exe`.)
+  STEP 4 — Wait for First-Launch Shader Warmup (DO NOT CLOSE THE DARK WINDOW!)
+    On your VERY FIRST launch, the game opens to a dark/black screen with a
+    pipeline progress bar across the top and `ACCOUNT PICKER (Y) / PLAYER (A)`
+    at the bottom right.
+    - This is 100% NORMAL. It compiles core GPU pipelines once (1 to 4 minutes
+      on the first run; subsequent launches open in seconds).
+    - Input is intentionally held until warmup reaches 100%, then unlocks
+      automatically. Do NOT close the window during warmup!
 
--------------------------------------------------------------------------------
-3. WHAT TO EXPECT ON FIRST LAUNCH & OFFLINE SHADER PRE-COMPILATION
--------------------------------------------------------------------------------
-  DO NOT PANIC OR CLOSE THE GAME ON FIRST LAUNCH!
-
-  - SHADDER v9.0 fuses `larp-dilih 1.2.4` + `larpcity v1.2.4` shadow/water fixes
-    (all 155 updated replacement shaders + 7 tiled-shadow `Rule::LanePairs`
-    fixes eliminating 16x16 staircase/dispersed shadows), lock-free `regions.rs`,
-    upload-only heap-ahead on 6–8 GB GPUs, 288 MB card copy slabs, and PR #2811's
-    NVIDIA stale user-data fix (`USER_ZERO`, eliminating black and flickering
-    objects on RTX 20/30/40/50 GPUs).
-  - When the game opens for the first time, you will see a dark screen with a
-    pipeline progress bar at the top and `ACCOUNT PICKER (Y) / PLAYER (A)` at
-    the bottom right. Input is intentionally held while core shaders warm up.
-  - Thanks to `used-only` warmup, the first launch warms only core compute and
-    used graphics pipelines (minutes, NOT hours). Once it reaches 100%, input
-    unlocks automatically.
-
-  OPTIONAL — PRE-COMPILE SHADERS BEFOREHAND (ZERO IN-GAME COMPILE STUTTER):
-    Want zero pipeline compilation stutters while driving into new areas?
-    Follow these 4 steps once:
-      1. Launch the game through `Shadder.exe` once until it reaches the title
-         screen (this writes `shadder-config.ini` and `created-pipelines.bin`),
-         then close the game completely.
-      2. Double-click `Precompile-Pipelines.cmd` inside your SHADDER folder.
-      3. Pick `[1] Fast (Used + Compute)` (5-10 min, recommended) or
-         `[2] Full (All Listed Pipelines)` (20-45 min, zero in-game compiles).
-         It is 100% resumable — press Ctrl+C anytime and resume later.
-      4. When finished, launch `Shadder.exe` normally and play stutter-free!
+  OPTIONAL — PRE-COMPILE SHADERS OFFLINE (ZERO IN-GAME COMPILE STUTTER):
+    1. Launch once through `Shadder.exe` until the title screen appears, then
+       exit cleanly via `F10 -> Exit game`.
+    2. Double-click `Precompile-Pipelines.cmd` and pick `[1] Fast` (5-10 min)
+       or `[2] Full` (20-45 min, 100% resumable).
+    3. Relaunch `Shadder.exe` and play!
 
 -------------------------------------------------------------------------------
-4. IN-GAME HOTKEYS & CONTROLS
+3. IN-GAME HOTKEYS & CONTROLS
 -------------------------------------------------------------------------------
-  F11 or Alt+Enter   Toggle Frameless Borderless Fullscreen / Windowed
-  F10                Open Live SHADDER Settings Menu
-                     (Upscaler, FSR Frame Gen, Sharpening, FPS Cap, LOD/RT)
+  F10                Open Live SHADDER v9.0 Settings Menu
+                     (Resolution, Upscaler, Frame Gen, Sharpening, FPS Cap,
+                      Restart Game, Exit Game)
+  F11 or Alt+Enter   Toggle Edge-to-Edge Borderless Fullscreen / Windowed
   F9                 Toggle Live FPS, Frame-Time Graph & VRAM HUD
+  Backspace          Open MFG Unlocker overlay (if installed for RTX 20/30)
 
   Both Xbox/PlayStation controllers and Mouse & Keyboard work automatically.
-  You can customize keyboard bindings in `engine-v4\bindings.ini`.
+  Keyboard bindings can be edited in `engine-v4\bindings.ini`.
 
 -------------------------------------------------------------------------------
-5. SAVING YOUR PROGRESS
+4. SAVING YOUR PROGRESS
 -------------------------------------------------------------------------------
-  - Saves are stored safely in `data\7952987A\` next to `Shadder.exe`.
-  - RECOMMENDED: Let **Auto-Save** save your progress or **sleep in a bed at a
-    safehouse** to trigger a clean save.
-  - KNOWN QUIRK: Opening Pause Menu -> Manual Save can sometimes get stuck on
-    a blank purple Xbox storage picker screen. Press B or Esc to back out
-    without losing gameplay.
-  - Clearing `cache-v4\` NEVER deletes your saves (saves live in `data\`).
+  - Saves are stored in `data\7952987A\` inside your SHADDER folder.
+  - RECOMMENDED: Let Auto-Save trigger or sleep in a safehouse bed.
+  - Clearing `cache-v4\` NEVER deletes your saves.
 
 -------------------------------------------------------------------------------
-6. QUICK TROUBLESHOOTING
+5. TROUBLESHOOTING (BLACK SCREEN / NOTHING HAPPENS ON PLAY)
 -------------------------------------------------------------------------------
-  - Red VRAM bar / stutters on 6 GB GPU:
-      In Shadder.exe, keep `Texture Detail = 1 level down`, `Stream Budget = 2200`
-      (or `2000` for max headroom), `Sparse RT Positions = 192`, `Console = series-s`,
-      `DLSS = balanced` (`Preset K`), and `Frame Gen = dlss` (with MFG-Unlocker)
-      or `mvfg 2x`.
-  - Audio crackling or pops:
-      SHADDER v9.0 raises the XMA/WASAPI audio cushion (`160/120/80 ms`) and
-      uses `AboveNormal` priority so Windows audio threads are never starved.
-  - Black top/bottom borders on 16:10 laptops:
-      SHADDER v9.0 fills your screen edge-to-edge by default. If you prefer
-      strict 16:9 letterboxing, add `LARP_LETTERBOX=1` in Extra Switches.
+  - Clicked PLAY and nothing happened / startup error popup:
+      1. Make sure you extracted the ENTIRE ZIP (not running inside WinRAR/ZIP).
+      2. Install Microsoft Visual C++ 2015-2022 Redistributable (x64):
+         https://aka.ms/vs/17/release/vc_redist.x64.exe
+      3. Check Windows Defender -> Virus & threat protection -> Protection
+         history in case `engine-v4\shadder-v4-engine.exe` was quarantined.
+      4. Make sure you selected the real `game_scarlett_master.exe` inside a
+         complete game folder (with its data archives next to it).
+      5. Check the newest log in `logs\shadder-v9.0-*.log`.
+  - Black screen on launch:
+      1. On FIRST launch, wait 1-4 minutes for shader warmup (see Step 4).
+      2. Run `Install-Upscalers.cmd` once so DLSS / FSR / Streamline DLLs are
+         present (especially on AMD GPUs or fresh Windows installs).
+      3. Update your NVIDIA / AMD GPU driver to the latest release (older
+         drivers fail D3D12 Enhanced Barriers / Mesh Shaders).
+      4. On dual-GPU laptops, make sure Windows Graphics Settings assigns
+         High Performance (dGPU) to `engine-v4\shadder-v4-engine.exe`.
+  - Red VRAM bar or stutters on 6 GB GPU:
+      Keep `Texture Detail = 1 level down`, `Stream Budget = 2150` (or `2000`),
+      `Sparse RT Positions = 192`, `Console = series-s`, `DLSS = balanced`,
+      `DLSS Preset = M`, and `Frame Gen = dlss` (with MFG Unlocker) or `mvfg 2x`.
   - Want maximum native FPS on 6 GB laptops:
-      Try `Output Resolution = 1664x936` or `CPU Boost = max_fps` (`0.75` LOD)
-      in Shadder.exe — keeps crisp SDR LumaSharpen visuals while cutting GPU
-      load ~25%.
-  - Need to switch upscaler or FPS cap live:
-      Press `F10` in-game — SHADDER v9.0 keeps `settings.ini` authoritative
-      so every live F10 option takes effect cleanly!
+      Try `Resolution = 1664x936` in F10 -> Picture -> Resolution (then Restart
+      game from F10) or `CPU Boost = max_fps` in `Shadder.exe`.

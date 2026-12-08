@@ -7,6 +7,8 @@ if (-not (Test-Path $csc)) { throw "csc.exe not found at $csc" }
 
 $outExe = Join-Path (Split-Path -Parent $here) 'Shadder.exe'
 $ico    = Join-Path $here 'assets\shadder.ico'
+$hero   = Join-Path $here 'assets\hero.jpg'
+$svi    = Join-Path $here 'assets\svi_icon.png'
 
 $args = @(
     '/nologo',
@@ -16,10 +18,15 @@ $args = @(
     '/optimize+',
     "/out:$outExe",
     "/win32icon:$ico",
+    "/resource:$hero,hero.jpg",
+    "/resource:$svi,svi_icon.png",
+    "/resource:$ico,shadder.ico",
     '/r:System.dll',
     '/r:System.Core.dll',
     '/r:System.Drawing.dll',
     '/r:System.Windows.Forms.dll',
+    '/r:System.IO.Compression.dll',
+    '/r:System.IO.Compression.FileSystem.dll',
     '/r:System.Xaml.dll',
     "/r:$wpf\PresentationCore.dll",
     "/r:$wpf\PresentationFramework.dll",
