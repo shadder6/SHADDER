@@ -95,7 +95,6 @@ mod formatviews;
 mod halves;
 pub mod hdr;
 mod host;
-pub use host::request_close;
 pub(crate) mod hudless;
 mod mvfg;
 mod hostcaps;

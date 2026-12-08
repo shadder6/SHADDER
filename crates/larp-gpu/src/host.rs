@@ -13219,25 +13219,6 @@ pub(crate) fn shown_client_size() -> Option<[u32; 2]> {
     (w > 0 && h > 0).then_some([w, h])
 }
 
-/// Posts `WM_CLOSE` to the game window so the title suspends cleanly,
-/// flushes its pipeline cache, and exits (used by F10 Exit / Restart).
-pub fn request_close() -> bool {
-    let hwnd = HWND(SHOWN_IN.load(Ordering::Acquire) as *mut _);
-    if hwnd.0.is_null() {
-        return false;
-    }
-    // SAFETY: posting WM_CLOSE to our own top-level game window.
-    unsafe {
-        PostMessageW(
-            Some(hwnd),
-            windows::Win32::UI::WindowsAndMessaging::WM_CLOSE,
-            WPARAM(0),
-            LPARAM(0),
-        )
-        .is_ok()
-    }
-}
-
 /// The DPI of the monitor the picture's window is on, and the height of the
 /// window's client area in that monitor's pixels: for the size of what the
 /// layer draws over the picture (`crate::overlay`). Asked as a thread that

@@ -392,6 +392,8 @@ struct Lanes {
     clock: [u64; 3],
     now: u64,
     lane_now: [u64; 3],
+    /// The order reads of one class start in ([`order_oldest`]).
+    oldest: bool,
 }
 
 /// A queue's requests in the scheduler.
@@ -405,7 +407,7 @@ struct Lane {
     /// Submitted, by sequence number: reads not started (with when they
     /// were submitted, and their destination: [`Command::Read`]), status
     /// entries not written, reads running, and failures not yet reported.
-    reads: VecDeque<(u64, Request, Stamp, Option<Destination>)>,
+    reads: VecDeque<Waiting>,
     statuses: VecDeque<(u64, Status)>,
     /// Reads running, each with its destination range if it names an
     /// address ([`Request::address_destination`]).
@@ -413,6 +415,10 @@ struct Lane {
     failures: BTreeMap<u64, HRESULT>,
     closed: bool,
 }
+
+/// A read submitted and not started: its number, when it was submitted, and
+/// its destination ([`Command::Read`]).
+type Waiting = (u64, Request, Stamp, Option<Destination>);
 
 // SAFETY: requests point into title memory and our own objects, which stay
 // valid until the title has seen them complete; status arrays count their
@@ -497,6 +503,7 @@ fn scheduler() -> Option<&'static Scheduler> {
                     clock: [0; 3],
                     now: 0,
                     lane_now: [0; 3],
+                    oldest: order_oldest(),
                 }),
                 work: Condvar::new(),
                 finished: Condvar::new(),
@@ -522,7 +529,11 @@ fn scheduler() -> Option<&'static Scheduler> {
                     .is_ok()
             })
             .count();
-        tracing::debug!(workers = started, "dstorage: workers");
+        tracing::info!(
+            workers = started,
+            order = if order_oldest() { "oldest" } else { "fair" },
+            "dstorage: workers (LARP_DSTORAGE_ORDER)"
+        );
         larp_gpu::cpus::bulk_pool("dstorage", started); // `LARP_BULK_CORES`
         #[cfg(feature = "diagnostics")]
         larp_gpu::on_report(stats::report);
@@ -553,6 +564,69 @@ fn depth_now() -> (usize, usize) {
         .lanes
         .values()
         .fold((0, 0), |(w, r), l| (w + l.reads.len(), r + l.running.len()))
+}
+
+/// A two-valued switch, read where it is used: true for `default` (also
+/// unset, or neither value: one warning), false for `other`.
+fn switch_is(name: &str, default: &str, other: &str) -> bool {
+    match std::env::var(name).as_deref().map(str::trim) {
+        Ok(v) if v == other => false,
+        Ok(v) if v != default => {
+            tracing::warn!(
+                "dstorage: {name}={v} is neither {default} nor {other}; {default} is used"
+            );
+            true
+        }
+        _ => true,
+    }
+}
+
+/// `LARP_DSTORAGE_ORDER` (read once): in which order the workers start the
+/// reads of queues of one priority. `oldest` (the default): the oldest
+/// submitted batch first, and in each batch its costliest reads first
+/// ([`cost`]). `fair`: the queue that has started the fewest bytes first, as
+/// before.
+///
+/// Why (DropItLikeItsHot d0150b1d7, from ReVIctory f49e421 by zeex64): the
+/// title's queues are the slots of one batch ring, and it retires the ring in
+/// order (it asks the oldest batch whether it is done and stops at the first
+/// that is not), once or twice a frame. A batch done before an older one is
+/// not seen until that one is, and the next texture job list waits on the
+/// pages of a batch not seen done. Shared fairly between the batches in
+/// flight, the workers made every one of them finish late when they were all
+/// busy; oldest first finishes each in the ring's order, as soon as it can.
+/// The weighted round robin between priorities is kept.
+fn order_oldest() -> bool {
+    static OLDEST: OnceLock<bool> = OnceLock::new();
+    *OLDEST.get_or_init(|| switch_is("LARP_DSTORAGE_ORDER", "oldest", "fair"))
+}
+
+/// What a read is thought to cost a worker, in nanoseconds, for the order of
+/// a batch's reads ([`order_oldest`]). The few multi-megabyte BC7 levels are
+/// what keep a batch running longest: started first, the batch's other reads
+/// run beside them instead of after.
+fn cost(request: &Request) -> u64 {
+    let options = request.options;
+    let read = if options & MEMORY_SOURCE != 0 {
+        0
+    } else {
+        2 * u64::from(request.source_size) + 50_000
+    };
+    // Picoseconds a byte out.
+    let per_byte = match ((options & BCPACK) >> 1, options & ZLIB != 0) {
+        (0, true) => 1_200,
+        (0, false) => 0,
+        (bc, zlib) => {
+            let bc = match bc {
+                1 | 4 => 4_100,
+                3 | 5 => 4_500,
+                _ => 7_400,
+            };
+            // The zlib stage inflates the packed stream, smaller than the blocks.
+            bc + if zlib { 800 } else { 0 }
+        }
+    };
+    read + u64::from(request.destination_size) * per_byte / 1000
 }
 
 /// A worker: runs the next read of the most deserving queue.
@@ -628,7 +702,14 @@ impl Lanes {
         let clock = self.clock;
         let staged = self.staged;
         let staging = self.staging;
-        let key = |l: &Lane, seq: u64| (clock[l.class], l.class, l.clock, seq);
+        // A lane's first read is of its oldest batch, whose reads are
+        // numbered between that batch's submit and the next ([`Lanes::submit`]),
+        // so the first reads' numbers order the lanes' oldest batches.
+        let oldest = self.oldest;
+        let key = |l: &Lane, seq: u64| {
+            let within = if oldest { seq } else { l.clock };
+            (clock[l.class], l.class, within, seq)
+        };
         let fits = |bytes: u64| staged == 0 || staged.saturating_add(bytes) <= staging;
 
         let (_, winner_id, winner_seq, winner_staging) = self
@@ -718,6 +799,14 @@ impl Lanes {
 
     /// Moves a queue's enqueued commands to the workers (on the title's
     /// Submit, or because the queue fills).
+    ///
+    /// Each read keeps the number of its place in the queue (a status entry
+    /// waits for every read numbered below it, and reports the first failure
+    /// by number). With [`order_oldest`] the reads between two status entries
+    /// (a batch) start costliest first: they are only reordered among
+    /// themselves, batches stay in order, so a lane's first read is still of
+    /// its oldest batch and numbered below that batch's status entry
+    /// ([`Lane::flush`] asks only the first).
     fn submit(&mut self, id: u64) {
         let Some(class) = self.lanes.get(&id).map(|l| l.class) else {
             return;
@@ -738,17 +827,31 @@ impl Lanes {
             lane.clock = lane.clock.max(self.lane_now[class]);
         }
         let now = Stamp::now();
+        let oldest = self.oldest;
+        let before = lane.reads.len();
+        // Where the reads of the batch being added start in `reads` (reads
+        // submitted before without their status are left where they are).
+        let mut batch = before;
+        let costliest_first = |reads: &mut VecDeque<Waiting>, from: usize| {
+            if oldest && reads.len() - from > 1 {
+                reads.make_contiguous()[from..]
+                    .sort_by_key(|(_, r, ..)| std::cmp::Reverse(cost(r)));
+            }
+        };
         for command in std::mem::take(&mut lane.unsubmitted) {
             let seq = self.next_seq;
             self.next_seq += 1;
             match command {
                 Command::Read(request, into) => lane.reads.push_back((seq, request, now, into)),
                 Command::Status(mut status) => {
+                    costliest_first(&mut lane.reads, batch);
+                    batch = lane.reads.len();
                     status.submitted = now;
                     lane.statuses.push_back((seq, status));
                 }
             }
         }
+        costliest_first(&mut lane.reads, batch);
         lane.flush();
         stats::depth(self.lanes.values().map(|l| l.reads.len()).sum());
     }
@@ -1528,6 +1631,7 @@ mod queue_tests {
             clock: [0; 3],
             now: 0,
             lane_now: [0; 3],
+            oldest: true,
         }
     }
 
@@ -1715,5 +1819,160 @@ mod queue_tests {
             .expect("small stream resumes once oversized finishes");
         assert_eq!(resumed.lane, 2);
         lanes.finish(&resumed, Ok(()));
+    }
+
+    fn new_array(entries: u32) -> Array {
+        let mut raw = std::ptr::null_mut();
+        let none = std::ptr::null();
+        assert_eq!(
+            create_status_array(none, entries, none.cast(), none.cast(), &mut raw),
+            S_OK
+        );
+        raw.cast()
+    }
+
+    fn push(lanes: &mut Lanes, id: u64, command: Command) {
+        lanes.lanes.get_mut(&id).unwrap().unsubmitted.push(command);
+    }
+
+    fn status(array: Array, index: u32) -> Command {
+        add_ref_instance(array);
+        // SAFETY: an array the test made and holds.
+        let entries = unsafe { &(*array).state.entries };
+        entries[index as usize].store(E_PENDING, Ordering::Release);
+        let submitted = Stamp::now();
+        Command::Status(Status {
+            array,
+            index,
+            submitted,
+        })
+    }
+
+    #[test]
+    fn oldest_first_keeps_the_round_robin_between_priorities() {
+        for oldest in [false, true] {
+            let mut lanes = test_lanes(STAGING);
+            lanes.oldest = oldest;
+            lanes.lanes.insert(0, Lane::new(0, 4096));
+            lanes.lanes.insert(1, Lane::new(1, 4096));
+            lanes.lanes.insert(2, Lane::new(1, 4096));
+            for id in 0..3 {
+                for _ in 0..400 {
+                    push(&mut lanes, id, Command::Read(test_req(4096, 0), None));
+                }
+                lanes.submit(id);
+            }
+            let mut started = [0u32; 3];
+            for _ in 0..330 {
+                let job = lanes.start().unwrap();
+                started[job.lane as usize] += 1;
+                lanes.finish(&job, Ok(()));
+            }
+            assert_eq!(started, if oldest { [30, 300, 0] } else { [30, 150, 150] });
+        }
+    }
+
+    #[test]
+    fn the_oldest_batch_starts_first() {
+        for oldest in [false, true] {
+            let mut lanes = test_lanes(STAGING);
+            lanes.oldest = oldest;
+            let array = new_array(3);
+            for id in 0..3 {
+                lanes.lanes.insert(id, Lane::new(0, 4096));
+            }
+            lanes.lanes.get_mut(&2).unwrap().clock = 1 << 30;
+            for (index, id) in [2, 0, 1].into_iter().enumerate() {
+                for _ in 0..4 {
+                    push(&mut lanes, id, Command::Read(test_req(4096, 0), None));
+                }
+                push(&mut lanes, id, status(array, index as u32));
+                lanes.submit(id);
+            }
+            let order: Vec<u64> = (0..12)
+                .map(|_| {
+                    let job = lanes.start().unwrap();
+                    lanes.finish(&job, Ok(()));
+                    job.lane
+                })
+                .collect();
+            let expected: &[u64] = if oldest {
+                &[2, 2, 2, 2, 0, 0, 0, 0, 1, 1, 1, 1]
+            } else {
+                &[0, 1, 0, 1, 0, 1, 0, 1, 2, 2, 2, 2]
+            };
+            assert_eq!(order, expected);
+            assert!((0..3).all(|i| status_result(array, i) == S_OK));
+            release(array);
+        }
+    }
+
+    #[test]
+    fn a_batchs_costliest_reads_start_first() {
+        let mut lanes = test_lanes(1 << 30);
+        lanes.lanes.insert(0, Lane::new(1, 4096));
+        let array = new_array(2);
+        let bc7 = 7 << 1;
+        let read = |size: u32, options| {
+            let request = Request {
+                options,
+                ..test_req(size, 0)
+            };
+            Command::Read(request, None)
+        };
+        let bc1 = 1 << 1;
+        for (size, options) in [
+            (64 << 10, ZLIB),
+            (4 << 20, bc7),
+            (16 << 10, 0),
+            (256 << 10, bc1),
+        ] {
+            push(&mut lanes, 0, read(size, options));
+        }
+        push(&mut lanes, 0, status(array, 0));
+        push(&mut lanes, 0, read(8 << 20, ZLIB));
+        push(&mut lanes, 0, status(array, 1));
+        lanes.submit(0);
+        let jobs: Vec<Job> = (0..5).map(|_| lanes.start().unwrap()).collect();
+        let seqs: Vec<u64> = jobs.iter().map(|j| j.seq).collect();
+        assert_eq!(seqs, [1, 3, 0, 2, 5]);
+        let results = || (status_result(array, 0), status_result(array, 1));
+        lanes.finish(&jobs[3], Err(E_INVALIDARG));
+        lanes.finish(&jobs[0], Ok(()));
+        lanes.finish(&jobs[4], Ok(()));
+        assert_eq!(results(), (E_PENDING, E_PENDING));
+        lanes.finish(&jobs[2], Err(INVALID_DATA));
+        assert_eq!(results(), (E_PENDING, E_PENDING));
+        lanes.finish(&jobs[1], Ok(()));
+        assert_eq!(results(), (INVALID_DATA, S_OK));
+        release(array);
+    }
+
+    #[test]
+    fn oldest_first_keeps_the_staging_limit_and_the_bypass_cap() {
+        let mut lanes = test_lanes(16 << 20);
+        for id in 0..3 {
+            lanes.lanes.insert(id, Lane::new(0, 64));
+        }
+        push_read(&mut lanes, 0, 10 << 20);
+        let hold = lanes.start().expect("10 MiB hold starts");
+        push_read(&mut lanes, 1, 12 << 20);
+        for _ in 0..8 {
+            push_read(&mut lanes, 2, 2 << 20);
+        }
+        for _ in 0..MAX_HOL_BYPASS {
+            let job = lanes.start().expect("a newer small read passes");
+            assert_eq!(job.lane, 2);
+            assert!(lanes.staged <= lanes.staging);
+            lanes.finish(&job, Ok(()));
+        }
+        assert!(lanes.start().is_none());
+        assert!(lanes.starved);
+        lanes.finish(&hold, Ok(()));
+        let blocked = lanes
+            .start()
+            .expect("the oldest batch's read, once drained");
+        assert_eq!(blocked.lane, 1);
+        lanes.finish(&blocked, Ok(()));
     }
 }

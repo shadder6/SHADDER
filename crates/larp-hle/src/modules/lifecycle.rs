@@ -246,9 +246,9 @@ extern "system" fn window_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
-    // A user close (close button, Alt+F4, window or taskbar menu); a
-    // console title never sees one, nor a WM_CLOSE from it.
-    if message == wm::WM_SYSCOMMAND && wparam & 0xFFF0 == wm::SC_CLOSE as usize {
+    // A user close (close button, Alt+F4, window/taskbar menu, or WM_CLOSE from another app/F10);
+    // a console title never sees one, so handle both WM_CLOSE and WM_SYSCOMMAND/SC_CLOSE cleanly.
+    if message == wm::WM_CLOSE || (message == wm::WM_SYSCOMMAND && wparam & 0xFFF0 == wm::SC_CLOSE as usize) {
         end_title("window closed", Box::new(|| {}));
         return 0;
     }
@@ -283,6 +283,19 @@ extern "system" fn window_proc(
         let title = std::mem::transmute::<*mut c_void, wm::WNDPROC>(title);
         wm::CallWindowProcW(title, hwnd, message, wparam, lparam)
     }
+}
+
+/// Cleanly suspends the title, flushes pipeline caches, and terminates this process
+/// (with the 1 s console suspend deadline so it can never hang).
+pub(crate) fn close_now(why: &'static str) {
+    end_title(why, Box::new(|| {}));
+}
+
+/// Cleanly suspends and terminates this process, then relaunches the same executable
+/// with identical arguments/environment (waiting on the inherited process handle).
+pub(crate) fn restart_now() {
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    end_title("F10 menu restart", Box::new(move || relaunch(args)));
 }
 
 /// Suspends the title as the console does when it ends it, runs `then`

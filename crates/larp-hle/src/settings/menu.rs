@@ -87,49 +87,16 @@ fn on_page(s: &State, page: usize) -> Vec<Item> {
     items
 }
 
-/// Relaunches the current engine process with identical arguments/environment
-/// after this process exits cleanly, then posts WM_CLOSE to the game window.
+/// Cleanly closes and relaunches the engine via `lifecycle::restart_now`
+/// (waits on inherited process handle after clean suspend & pipeline cache flush).
 fn trigger_restart() {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    const DETACHED_PROCESS: u32 = 0x0000_0008;
-    let pid = std::process::id();
-    if let Ok(exe) = std::env::current_exe() {
-        let cwd = std::env::current_dir().unwrap_or_else(|_| exe.parent().map(|p| p.to_path_buf()).unwrap_or_default());
-        let args: Vec<String> = std::env::args().skip(1).collect();
-        let mut cmd = std::process::Command::new("powershell.exe");
-        cmd.arg("-NoProfile")
-            .arg("-WindowStyle")
-            .arg("Hidden")
-            .arg("-Command")
-            .arg(
-                "Wait-Process -Id ([int]$env:SHADDER_WAIT_PID) -ErrorAction SilentlyContinue; \
-                 Start-Sleep -Milliseconds 350; \
-                 $a = @(); \
-                 for ($i = 0; $i -lt [int]$env:SHADDER_ARGC; $i++) { $a += [Environment]::GetEnvironmentVariable('SHADDER_ARG_' + $i) }; \
-                 Start-Process -FilePath $env:SHADDER_RESTART_EXE -ArgumentList $a -WorkingDirectory $env:SHADDER_RESTART_CWD",
-            )
-            .env("SHADDER_WAIT_PID", pid.to_string())
-            .env("SHADDER_RESTART_EXE", &exe)
-            .env("SHADDER_RESTART_CWD", &cwd)
-            .env("SHADDER_ARGC", args.len().to_string())
-            .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS);
-        for (i, a) in args.iter().enumerate() {
-            cmd.env(format!("SHADDER_ARG_{i}"), a);
-        }
-        let _ = cmd.spawn();
-    }
-    println!("settings       menu: Restart game requested (clean close + relaunch)");
-    if !larp_gpu::request_close() {
-        std::process::exit(0);
-    }
+    println!("settings       menu: Restart game requested");
+    crate::modules::lifecycle::restart_now();
 }
 
 fn trigger_exit() {
-    println!("settings       menu: Exit game requested (clean WM_CLOSE)");
-    if !larp_gpu::request_close() {
-        std::process::exit(0);
-    }
+    println!("settings       menu: Exit game requested");
+    crate::modules::lifecycle::close_now("F10 menu exit");
 }
 
 /// Where `pick` stands in an option's picks: the default first.
@@ -387,7 +354,7 @@ fn show(s: &State) {
     }
     rows.push(row(Band::Title, title));
     let about_page = match PAGES[page] {
-        Page::Picture => "SHADDER v9.0 — Picture settings, Restart & Exit.",
+        Page::Picture => "SHADDER v9.0 - Picture settings, Restart & Exit.",
         Page::Untested => "Read by the title; their effect on this host is not known.",
     };
     rows.push(row(
