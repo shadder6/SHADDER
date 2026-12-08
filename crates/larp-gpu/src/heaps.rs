@@ -725,7 +725,8 @@ fn ahead_mode() -> u8 {
         let m = match std::env::var("LARP_HEAP_AHEAD").as_deref().map(str::trim) {
             Ok("0") | Ok("off") | Ok("OFF") => 0,
             Ok("report") => 1,
-            _ => 2,
+            Ok("1") | Ok("on") | Ok("ON") => 2,
+            _ => if crate::cardmem::low_vram() { 0 } else { 2 },
         };
         if m != 0 {
             let _ = ms_now(); // the clock of "after warm" starts here

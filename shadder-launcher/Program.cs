@@ -211,43 +211,43 @@ namespace ShadderLauncher
 
             // Smart auto-tuned defaults based on the user's detected GPU VRAM
             var hw = HardwareInfo.Current;
-            V4SubrenderWorkers = Math.Min(5, Math.Max(4, hw.LogicalThreads / 2)).ToString(CultureInfo.InvariantCulture);
+            V4SubrenderWorkers = Math.Min(8, Math.Max(4, hw.LogicalThreads / 2)).ToString(CultureInfo.InvariantCulture);
             if (hw.VramGb > 0 && hw.VramGb <= 6)
             {
                 Preset = "6gb_balanced";
                 ConsoleProfile = "series-s";
                 DlssMode = "balanced";
-                V4DlssPreset = "K";
+                V4DlssPreset = "M";
                 V4RayTracing = "reduced";
-                V4StreamBudgetMb = "2200";
+                V4StreamBudgetMb = "2400";
                 V4RtPositionsMb = "192";
                 FrameGenType = "mvfg";
-                Sharpen = "0.3";
+                Sharpen = "0.0";
             }
             else if (hw.VramGb > 6 && hw.VramGb <= 8)
             {
                 Preset = "6gb_balanced";
                 ConsoleProfile = "series-s";
                 DlssMode = "balanced";
-                V4DlssPreset = "K";
+                V4DlssPreset = "M";
                 V4RayTracing = "reduced";
                 V4StreamBudgetMb = "2600";
                 V4RtPositionsMb = "256";
                 FrameGenType = "mvfg";
-                Sharpen = "0.3";
+                Sharpen = "0.0";
             }
             else if (hw.VramGb > 8)
             {
                 Preset = "quality";
                 ConsoleProfile = "series-x";
                 DlssMode = "quality";
-                V4DlssPreset = "K";
+                V4DlssPreset = "M";
                 V4RayTracing = "full";
                 V4StreamBudgetMb = "default";
                 V4RtPositionsMb = "512";
                 V4CpuBoost = "off_stock";
                 FrameGenType = "mvfg";
-                Sharpen = "0.3";
+                Sharpen = "0.0";
             }
         }
 
@@ -260,7 +260,7 @@ namespace ShadderLauncher
         public string FrameGenType = "mvfg";
         public string FrameGenX = "2";
         public string FpsCap = "60";
-        public string Sharpen = "0.3";
+        public string Sharpen = "0.0";
         public bool ShowHudPanel = true;
         public bool ShowFpsLine = true;
 
@@ -287,10 +287,10 @@ namespace ShadderLauncher
         public string ExtraSwitches = "";
         public string EngineCore = "v4_cnf";
         public string V4CardBudgetMb = "default";
-        public string V4StreamBudgetMb = "2200";
-        public string V4SubrenderWorkers = "5";
+        public string V4StreamBudgetMb = "2400";
+        public string V4SubrenderWorkers = "8";
         public string V4RtPositionsMb = "192";
-        public string V4DlssPreset = "K";
+        public string V4DlssPreset = "M";
         public string V4Resolution = "1920x1080";
         public string V4TextureDetail = "full";
         public string V4CpuBoost = "balanced_console";
@@ -1589,8 +1589,8 @@ namespace ShadderLauncher
             _cfg.Preset = preset;
             if (preset == "6gb_balanced")
             {
-                _cfg.ConsoleProfile = "series-s"; _cfg.RenderRes = "540"; _cfg.DlssMode = "balanced"; _cfg.DlssPreset = "k"; _cfg.V4DlssPreset = "K";
-                _cfg.V4RayTracing = "reduced"; _cfg.V4StreamBudgetMb = "2200"; _cfg.V4RtPositionsMb = "192"; _cfg.V4SubrenderWorkers = "5"; _cfg.V4TextureDetail = "full"; _cfg.V4CpuBoost = "balanced_console"; _cfg.Sharpen = "0.3";
+                _cfg.ConsoleProfile = "series-s"; _cfg.RenderRes = "540"; _cfg.DlssMode = "balanced"; _cfg.DlssPreset = "m"; _cfg.V4DlssPreset = "M";
+                _cfg.V4RayTracing = "reduced"; _cfg.V4StreamBudgetMb = "2400"; _cfg.V4RtPositionsMb = "192"; _cfg.V4SubrenderWorkers = "8"; _cfg.V4TextureDetail = "full"; _cfg.V4CpuBoost = "balanced_console"; _cfg.Sharpen = "0.0";
                 _cfg.MipBias = "auto-soft"; _cfg.FrameGenType = "mvfg"; _cfg.FrameGenX = "2"; _cfg.FpsCap = "60";
                 _cfg.TextureQuality = "half"; _cfg.PoolSmall = "auto"; _cfg.OwnCardTexMb = "1280"; _cfg.TexPark = "1"; _cfg.TexParkPercent = "72";
                 _cfg.Ambient = "0.8"; _cfg.AmbientAir = "0.7"; _cfg.ChromaScrub = true; _cfg.HeapHooks = true; _cfg.StreamRetire = true; _cfg.AskJoinCost = true; _cfg.TitlePriorityCap = true;
@@ -1897,7 +1897,9 @@ namespace ShadderLauncher
                     untested["grass_lod"] = "0.75";
                     untested["tex_lod_scale_global"] = "1";
                     untested["small_cull_threshold"] = "1";
-                    untested["texture_streaming_quality"] = "default";
+                    untested["texture_streaming_quality"] = "high";
+                    untested["ped_max_texture_quality"] = "high";
+                    untested["ped_prop_max_texture_quality"] = "high";
                     untested["max_tex_upgrades_per_frame"] = "default";
                     untested["shadow_soft_shadows"] = "low";
                     untested["shadow_grass_shadows"] = "low";
@@ -2247,14 +2249,22 @@ namespace ShadderLauncher
                     psi.EnvironmentVariables["LARP_D3D12_ADAPTER"] = "NVIDIA";
                 psi.EnvironmentVariables["LARP_DLSS_PATH"] = System.IO.Path.Combine(v4Dir, "dlss");
                 psi.EnvironmentVariables["LARP_FSR_PATH"] = System.IO.Path.Combine(v4Dir, "fsr");
-                psi.EnvironmentVariables["LARP_DLSS_PRESET"] = string.IsNullOrWhiteSpace(_cfg.V4DlssPreset) ? "K" : _cfg.V4DlssPreset;
+                psi.EnvironmentVariables["LARP_DLSS_PRESET"] = string.IsNullOrWhiteSpace(_cfg.V4DlssPreset) ? "M" : _cfg.V4DlssPreset;
+                // Keep pre-tonemap HDR upscaler sharpening OFF (avoids blue/red/green neon edges at night)
+                // and use clean post-tonemap SDR LumaSharpen after PS_Composite for crisp detail with zero halos.
                 psi.EnvironmentVariables["LARP_SHARPEN_MODE"] = "nis";
+                psi.EnvironmentVariables["LARP_LUMASHARPEN"] = "0.45";
+                psi.EnvironmentVariables["LARP_LUMASHARPEN_CLAMP"] = "0.035";
                 psi.EnvironmentVariables["LARP_RAY_TRACING"] = string.IsNullOrWhiteSpace(_cfg.V4RayTracing) ? (lowVramGpu ? "reduced" : "full") : _cfg.V4RayTracing;
                 psi.EnvironmentVariables["LARP_EVEN_PACING"] = "1";
                 psi.EnvironmentVariables["LARP_MEMORY_SAVER"] = "1";
-                psi.EnvironmentVariables["LARP_HEAP_AHEAD"] = "1";
+                psi.EnvironmentVariables["LARP_HEAP_AHEAD"] = lowVramGpu ? "0" : "1";
                 psi.EnvironmentVariables["LARP_RESIDENCY_PRIORITY"] = "1";
                 psi.EnvironmentVariables["LARP_WATER_CLEAR"] = "1";
+                // Deep XMA + WASAPI audio cushion eliminates crackling & ring underruns during heavy streaming
+                psi.EnvironmentVariables["LARP_AUDIO_BUFFER_MS"] = "160";
+                psi.EnvironmentVariables["LARP_XMA_HOLD_MS"] = "120";
+                psi.EnvironmentVariables["LARP_AUDIO_DEVICE_MS"] = "80";
                 psi.EnvironmentVariables["LARP_SUBRENDER_WORKERS"] = _cfg.V4SubrenderWorkers;
                 psi.EnvironmentVariables["LARP_RT_POSITIONS_MB"] = _cfg.V4RtPositionsMb;
                 psi.EnvironmentVariables["LARP_RT_FAST_TRACE"] = "1";
@@ -2267,7 +2277,6 @@ namespace ShadderLauncher
                 {
                     psi.EnvironmentVariables["LARP_LOW_VRAM"] = "1";
                     psi.EnvironmentVariables["LARP_COPY_SLABS_CARD_MB"] = "192";
-                    psi.EnvironmentVariables["LARP_KEPT_MAX_MB"] = hw.VramGb <= 6 ? "160" : "256";
                 }
                 if (lowVramGpu || lowRamPc)
                     psi.EnvironmentVariables["LARP_WC_KEEP"] = "0";
@@ -2336,7 +2345,8 @@ namespace ShadderLauncher
                 {
                     if (_cfg.HighProcessPriority)
                     {
-                        try { proc.PriorityClass = ProcessPriorityClass.High; } catch { }
+                        // AboveNormal (never High) prevents 21 priority-15 threads from starving WASAPI audio & XMA decoding
+                        try { proc.PriorityClass = ProcessPriorityClass.AboveNormal; } catch { }
                     }
                     var logLock = new object();
                     File.WriteAllText(logPath, "# SHADDER v9.0 (DILIH 1.2.4 Shaders + PR #2811 NVIDIA Fix + WDDM Residency + Lock-Free Regions + Heap-Ahead + 6 GB VRAM Survival + Water Clear + NIS Luminance Sharpening + MVFG/Streamline+MFG-Unlocker + Fat LTO) - " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " | " + hw.GpuShortName + " (" + hw.VramLabel + ") | " + hw.CpuShortName + "\r\n", Encoding.UTF8);

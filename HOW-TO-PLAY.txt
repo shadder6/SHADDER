@@ -30,7 +30,7 @@ IMPORTANT:
     Pair it with the 1-click MFG Unlocker button inside `Shadder.exe` for
     smooth, zero-trail 2x–4x DLSS Frame Generation on RTX 20/30 cards!)
 
-  STEP 2 — Laptop / Dual-GPU Users (Automatic in Reloaded!)
+  STEP 2 — Laptop / Dual-GPU Users (Automatic in SHADDER v9.0!)
     `Shadder.exe` now automatically registers `engine-v4\shadder-v4-engine.exe`
     and `game_scarlett_master.exe` for High Performance dGPU in Windows
     DirectX preferences (`GpuPreference=2;`) and sets `LARP_D3D12_ADAPTER=NVIDIA`
@@ -43,12 +43,14 @@ IMPORTANT:
     2. Pick your hardware preset:
          - 6 GB Laptop (RTX 3060 / 4050) [Recommended Default]:
              Console: series-s | Resolution: 1920x1080 | Upscaler: DLSS Balanced
-             DLSS Preset: K | Texture Detail: Full | Stream Budget: 2200 MB
-             Frame Gen: MVFG 2x (zero car-driving trail) or DLSS + MFG-Unlocker
-             Sharpening: NIS Luminance (0.3, zero red/green outlines)
+             DLSS Preset: M | Texture Detail: Full (High Ped/Building Textures)
+             Stream Budget: 2400 MB | Subrender Workers: 8
+             Frame Gen: DLSS + MFG-Unlocker (RTX 20/30) or MVFG 2x (zero car trail)
+             Sharpening: Post-Tonemap SDR LumaSharpen (0.45, zero neon night outlines)
          - 8 GB GPU (RTX 3070 / 4060 / RX 7600):
              Console: series-s | Resolution: 1920x1080 | Upscaler: DLSS Balanced
-             Stream Budget: 2600 MB | Frame Gen: MVFG 2x (or DLSS-G) | Sharpening: NIS (0.3)
+             Stream Budget: 2800 MB | Frame Gen: MVFG 2x (or DLSS-G)
+             Sharpening: Post-Tonemap SDR LumaSharpen (0.45)
          - 12 GB+ GPU (RTX 4070+ / 50 Series):
              Console: series-x | Resolution: 1440p or 4K | Upscaler: DLSS Quality
              Frame Gen: DLSS-G or MVFG 2x | Stream Budget: default
@@ -73,10 +75,11 @@ IMPORTANT:
 -------------------------------------------------------------------------------
   DO NOT PANIC OR CLOSE THE GAME ON FIRST LAUNCH!
 
-  - SHADDER Reloaded uses `larp-dilih 1.2.3`'s clean shader translator plus
-    PR #2811's NVIDIA stale user-data fix (`USER_ZERO`, eliminating black and
-    flickering objects on RTX 20/30/40/50 GPUs), so it creates its own clean
-    cache directory inside `cache-v4\pipelines\blobs-...`.
+  - SHADDER v9.0 fuses `larp-dilih 1.2.4`'s clean shader translator + 154
+    updated replacement shaders, WDDM tiered VRAM residency priorities,
+    lock-free `regions.rs`, and PR #2811's NVIDIA stale user-data fix
+    (`USER_ZERO`, eliminating black and flickering objects on RTX 20/30/40/50
+    GPUs), creating its own clean cache directory inside `cache-v4\pipelines\`.
   - When the game opens for the first time, you will see a dark screen with a
     pipeline progress bar at the top and `ACCOUNT PICKER (Y) / PLAYER (A)` at
     the bottom right. Input is intentionally held while core shaders warm up.
@@ -122,15 +125,19 @@ IMPORTANT:
 6. QUICK TROUBLESHOOTING
 -------------------------------------------------------------------------------
   - Red VRAM bar / stutters on 6 GB GPU:
-      In Shadder.exe, keep `Stream Budget = 2200` (or `2000` for max headroom),
+      In Shadder.exe, keep `Stream Budget = 2400` (or `2000` for max headroom),
       `Sparse RT Positions = 192`, `Console = series-s`, `DLSS = balanced`
-      (or `performance`), and `Frame Gen = mvfg 2x` (or `dlss` with MFG-Unlocker).
+      (or `performance`), and `Frame Gen = dlss` (with MFG-Unlocker) or `mvfg 2x`.
+  - Audio crackling or pops:
+      SHADDER v9.0 raises the XMA/WASAPI audio cushion (`160/120/80 ms`) and
+      uses `AboveNormal` priority so Windows audio threads are never starved.
   - Black top/bottom borders on 16:10 laptops:
-      SHADDER Reloaded now fills your screen edge-to-edge by default. If you
-      prefer strict 16:9 letterboxing, add `LARP_LETTERBOX=1` in Extra Switches.
+      SHADDER v9.0 fills your screen edge-to-edge by default. If you prefer
+      strict 16:9 letterboxing, add `LARP_LETTERBOX=1` in Extra Switches.
   - Want maximum native FPS on 6 GB laptops:
       Try `Output Resolution = 1664x936` or `CPU Boost = max_fps` (`0.75` LOD)
-      in Shadder.exe — keeps crisp CAS visuals while cutting GPU load ~25%.
+      in Shadder.exe — keeps crisp SDR LumaSharpen visuals while cutting GPU
+      load ~25%.
   - Need to switch upscaler or FPS cap live:
-      Press `F10` in-game — SHADDER Reloaded keeps `settings.ini` authoritative
+      Press `F10` in-game — SHADDER v9.0 keeps `settings.ini` authoritative
       so every live F10 option takes effect cleanly!
