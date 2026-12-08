@@ -225,7 +225,7 @@ float4 ps(float4 position : SV_Position) : SV_Target {
         float mn = min(rgb.r, min(rgb.g, rgb.b));
         float luma = dot(rgb, LUMA);
         float sat = (mx > 0.005) ? ((mx - mn) / mx) : 0.0;
-        if (mx > 0.02 && luma < 0.26 && sat > 0.20) {
+        if (mx > 0.02 && mx < 0.78 && luma < 0.50 && sat > 0.22) {
             float3 n0 = rgb_at(p + int2(-4, 0));
             float3 n1 = rgb_at(p + int2(4, 0));
             float3 n2 = rgb_at(p + int2(0, -4));
@@ -246,36 +246,40 @@ float4 ps(float4 position : SV_Position) : SV_Target {
             float s3 = (max(n3.r, max(n3.g, n3.b)) > 0.005) ? ((max(n3.r, max(n3.g, n3.b)) - min(n3.r, min(n3.g, n3.b))) / max(n3.r, max(n3.g, n3.b))) : 0.0;
             float minNSat = min(min(s0, s1), min(s2, s3));
 
-            float darkCtx = 1.0 - smoothstep(0.08, 0.20, minNLuma);
-            float edgeIso = max(smoothstep(0.04, 0.14, sat - asat), 1.0 - smoothstep(0.25, 0.45, minNSat));
-            float ctx = max(darkCtx, edgeIso);
+            // Strict dark-night-context gate: requires dark neighbors (minNLuma < 0.16 & avgNLuma < 0.26)
+            // so sunlit daytime scenes, warm dock/street lights & skin are 100% untouched.
+            float darkCtx = (1.0 - smoothstep(0.06, 0.16, minNLuma)) * (1.0 - smoothstep(0.14, 0.26, avgNLuma));
+            float edgeIso = max(smoothstep(0.05, 0.16, sat - asat), 1.0 - smoothstep(0.25, 0.45, minNSat));
+            float ctx = darkCtx * max(edgeIso, 1.0 - smoothstep(0.04, 0.12, avgNLuma));
             float wScrub = 0.0;
 
-            // 1) Neon GREEN outline (protects sunlit foliage & bright green lights)
-            float gExc = rgb.g - max(rgb.r, rgb.b);
-            if (gExc > 0.007 && mx < 0.55) {
-                float gW = smoothstep(0.007, 0.032, gExc) * smoothstep(0.20, 0.40, sat) * (1.0 - smoothstep(0.32, 0.55, mx));
-                wScrub = max(wScrub, gW * ctx);
-            }
-            // 2) Neon RED/MAGENTA outline (protects warm wood/skin where G >= 0.60*R & bright brake lights)
-            if (rgb.r > rgb.g && rgb.r >= rgb.b && mx < 0.45 && rgb.g < rgb.r * 0.60) {
-                float rExc = rgb.r - rgb.g;
-                float rW = smoothstep(0.010, 0.042, rExc) * smoothstep(0.24, 0.46, sat)
-                    * (1.0 - smoothstep(0.42, 0.60, rgb.g / max(rgb.r, 1e-4)))
-                    * (1.0 - smoothstep(0.28, 0.45, mx));
-                wScrub = max(wScrub, rW * ctx);
-            }
-            // 3) Electric BLUE outline (protects natural navy night sky where sat <= 0.60)
-            float bExc = rgb.b - max(rgb.r, rgb.g);
-            if (bExc > 0.055 && mx < 0.72) {
-                float bW = smoothstep(0.055, 0.11, bExc) * smoothstep(0.60, 0.76, sat) * (1.0 - smoothstep(0.50, 0.72, mx));
-                wScrub = max(wScrub, bW * ctx);
+            if (ctx > 0.02) {
+                // 1) Neon GREEN outline
+                float gExc = rgb.g - max(rgb.r, rgb.b);
+                if (gExc > 0.008 && mx < 0.75) {
+                    float gW = smoothstep(0.008, 0.035, gExc) * smoothstep(0.22, 0.42, sat) * (1.0 - smoothstep(0.55, 0.75, mx));
+                    wScrub = max(wScrub, gW * ctx);
+                }
+                // 2) Neon RED/MAGENTA outline (protects warm wood/skin/lights where G >= 0.62*R)
+                if (rgb.r > rgb.g && rgb.r >= rgb.b && mx < 0.75 && rgb.g < rgb.r * 0.62) {
+                    float rExc = rgb.r - rgb.g;
+                    float rW = smoothstep(0.012, 0.045, rExc) * smoothstep(0.26, 0.48, sat)
+                        * (1.0 - smoothstep(0.45, 0.62, rgb.g / max(rgb.r, 1e-4)))
+                        * (1.0 - smoothstep(0.55, 0.75, mx));
+                    wScrub = max(wScrub, rW * ctx);
+                }
+                // 3) Electric BLUE outline (protects natural navy night sky where sat <= 0.60)
+                float bExc = rgb.b - max(rgb.r, rgb.g);
+                if (bExc > 0.055 && mx < 0.78) {
+                    float bW = smoothstep(0.055, 0.11, bExc) * smoothstep(0.60, 0.76, sat) * (1.0 - smoothstep(0.58, 0.78, mx));
+                    wScrub = max(wScrub, bW * ctx);
+                }
             }
 
             if (wScrub > 0.02) {
                 float targetLuma = luma;
-                if (luma > avgNLuma * 1.20 && avgNLuma < 0.12) {
-                    targetLuma = lerp(luma, avgNLuma, wScrub * 0.50);
+                if (luma > avgNLuma * 1.15 && avgNLuma < 0.18) {
+                    targetLuma = lerp(luma, avgNLuma, wScrub * 0.65);
                 }
                 rgb = lerp(rgb, float3(targetLuma, targetLuma, targetLuma), wScrub);
             }
