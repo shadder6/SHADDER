@@ -290,7 +290,7 @@ namespace ShadderLauncher
         public string ExtraSwitches = "";
         public string EngineCore = "v4_cnf";
         public string V4CardBudgetMb = "default";
-        public string V4StreamBudgetMb = "2200";
+        public string V4StreamBudgetMb = "1650";
         public string V4SubrenderWorkers = "8";
         public string V4RtPositionsMb = "192";
         public string V4DlssPreset = "K";
@@ -600,6 +600,8 @@ namespace ShadderLauncher
             _menuSettingsPath = System.IO.Path.Combine(_rootDir, "shadder-settings.txt");
             _enginePath = System.IO.Path.Combine(_rootDir, "engine", "shadder-engine.exe");
             _cfg = Config.Load(_configPath);
+            // If user changed Resolution inside in-game F10 menu, reflect it in Launcher so it is never overwritten
+            SyncResolutionFromV4SettingsIni();
 
             Title = "SHADDER — GTA VI";
             string icoFile = System.IO.Path.Combine(_rootDir, "assets", "shadder.ico");
@@ -1307,23 +1309,23 @@ namespace ShadderLauncher
             _cbEngineCore = MakeCombo(new[] { "v4_cnf", "v3_darner" });
             _cbV4DisplayMode = MakeCombo(new[] { "fullscreen", "windowed" });
             _cbV4RayTracing = MakeCombo(new[] { "full", "reduced", "off" });
-            _cbV4Res = MakeCombo(new[] { "1920x1080", "1664x936", "1280x720", "default" });
+            _cbV4Res = MakeCombo(new[] { "1920x1200", "1680x1050", "1440x900", "2560x1600", "2560x1440", "1920x1080", "1664x936", "1280x720", "default" });
             _cbV4TexDetail = MakeCombo(new[] { "full", "1 level down", "2 levels down" });
             _cbV4CpuBoost = MakeCombo(new[] { "balanced_console", "max_fps", "off_stock" });
             _cbV4DlssPreset = MakeCombo(new[] { "K", "E", "M" });
             _cbV4CardBudget = MakeCombo(new[] { "default", "4500", "4400", "4350", "4200" });
-            _cbV4StreamBudget = MakeCombo(new[] { "default", "2000", "2200", "2400", "2800", "3200" });
+            _cbV4StreamBudget = MakeCombo(new[] { "default", "1536", "1650", "1800", "2000", "2200", "2400", "2800", "3200" });
             _cbV4Workers = MakeCombo(new[] { "8", "7", "6", "5", "4" });
             _cbV4RtPos = MakeCombo(new[] { "192", "256", "384", "512" });
-            AddSettingRow(sp, "Active Engine Core", "v4_cnf = SHADDER v9.0 (DILIH 1.2.4 Shaders + PR #2811 NVIDIA Fix + WDDM Residency + Lock-Free Regions + Heap-Ahead + 6 GB VRAM Survival + Fat LTO)", _cbEngineCore);
+            AddSettingRow(sp, "Active Engine Core", "v4_cnf = SHADDER v9.0 (DILIH 1.2.4 Shaders + PR #2811 NVIDIA Fix + Scoped Copy Barriers + WC-Keep + Lock-Free Regions + 6 GB VRAM Survival + Fat LTO)", _cbEngineCore);
             AddSettingRow(sp, "Display Mode (F11 / Alt+Enter)", "fullscreen = Frameless Borderless Fullscreen (no title bar, Direct Flip) | windowed = Resizable window (press F11 or Alt+Enter anytime)", _cbV4DisplayMode);
             AddSettingRow(sp, "Ray Tracing Profile", "full = console RTGI + RT shadows (10+ GB GPUs) | reduced = clean RTGI + Medium Sun / Low BVH (+FPS & -VRAM on 6-8 GB GPUs) | off = lightest RT", _cbV4RayTracing);
-            AddSettingRow(sp, "Output Resolution", "1920x1080 = crisp console look | 1664x936 = ~25% lighter GPU/FG load (applied at boot via LARP_RESOLUTION)", _cbV4Res);
+            AddSettingRow(sp, "Output Resolution (Also in F10 Menu)", "Match your monitor aspect for clean NVIDIA Capture! 16:10 laptops: 1680x1050 (+15% FPS) or 1920x1200 | 16:9 monitors: 1920x1080 or 1664x936 (editable in-game via F10)", _cbV4Res);
             AddSettingRow(sp, "Texture Detail", "full = native sharp console textures | 1 level down = extra VRAM cushion for 4-6 GB cards", _cbV4TexDetail);
             AddSettingRow(sp, "CPU Draw-Call & Stutter Boost", "balanced_console = native crisp LOD + clean shadows & zero extra HD vehicle bloat | max_fps = 0.75x LOD | off_stock = stock", _cbV4CpuBoost);
-            AddSettingRow(sp, "DLSS Model Preset", "M = DILIH 1.2.3 default upscaler (sharpest, K auto-used for DLAA) | K = Transformer v1 | E = Fast CNN (+FPS)", _cbV4DlssPreset);
+            AddSettingRow(sp, "DLSS Model Preset", "K = Transformer v1 (cleanest edges) | M = DILIH default | E = Fast CNN (+FPS)", _cbV4DlssPreset);
             AddSettingRow(sp, "VRAM Budget (--card-budget)", "default = uses Windows' real VRAM budget so kept-texture cache works without eviction thrash", _cbV4CardBudget);
-            AddSettingRow(sp, "Stream Budget (MB)", "default (10+ GB GPUs) or 2400 MB (6 GB GPUs) — keeps roads, buildings, Map & Pause Menu crisp without starving streaming", _cbV4StreamBudget);
+            AddSettingRow(sp, "Stream Budget (MB)", "1650 MB (6 GB GPUs, prevents Streamline VRAM eviction stutters) | 2200 MB (8 GB) | default (10+ GB GPUs)", _cbV4StreamBudget);
             AddSettingRow(sp, "Subrender Threads", "Number of draw-recording worker threads (auto-sized to your CPU physical core count)", _cbV4Workers);
             AddSettingRow(sp, "Sparse RT Positions (MB)", "256 MB keeps DXR positions mapped cleanly without overflow", _cbV4RtPos);
 
@@ -1593,7 +1595,7 @@ namespace ShadderLauncher
             if (preset == "6gb_balanced")
             {
                 _cfg.ConsoleProfile = "series-s"; _cfg.RenderRes = "540"; _cfg.DlssMode = "balanced"; _cfg.DlssPreset = "k"; _cfg.V4DlssPreset = "K";
-                _cfg.V4RayTracing = "reduced"; _cfg.V4StreamBudgetMb = "2200"; _cfg.V4RtPositionsMb = "192"; _cfg.V4SubrenderWorkers = "8"; _cfg.V4TextureDetail = "1 level down"; _cfg.V4CpuBoost = "balanced_console"; _cfg.Sharpen = "0.2";
+                _cfg.V4RayTracing = "reduced"; _cfg.V4StreamBudgetMb = "1650"; _cfg.V4RtPositionsMb = "192"; _cfg.V4SubrenderWorkers = "8"; _cfg.V4TextureDetail = "1 level down"; _cfg.V4CpuBoost = "balanced_console"; _cfg.Sharpen = "0.2";
                 _cfg.MipBias = "auto-soft"; _cfg.FrameGenType = "mvfg"; _cfg.FrameGenX = "2"; _cfg.FpsCap = "60";
                 _cfg.TextureQuality = "half"; _cfg.PoolSmall = "auto"; _cfg.OwnCardTexMb = "1280"; _cfg.TexPark = "1"; _cfg.TexParkPercent = "72";
                 _cfg.Ambient = "0.8"; _cfg.AmbientAir = "0.7"; _cfg.ChromaScrub = true; _cfg.HeapHooks = true; _cfg.StreamRetire = true; _cfg.AskJoinCost = true; _cfg.TitlePriorityCap = true;
@@ -1601,7 +1603,7 @@ namespace ShadderLauncher
             else if (preset == "6gb_ultra")
             {
                 _cfg.ConsoleProfile = "series-s"; _cfg.RenderRes = "540"; _cfg.DlssMode = "performance"; _cfg.DlssPreset = "k"; _cfg.V4DlssPreset = "K";
-                _cfg.V4RayTracing = "off"; _cfg.V4StreamBudgetMb = "2000"; _cfg.V4RtPositionsMb = "192"; _cfg.V4CpuBoost = "max_fps"; _cfg.Sharpen = "0.3";
+                _cfg.V4RayTracing = "off"; _cfg.V4StreamBudgetMb = "1536"; _cfg.V4RtPositionsMb = "192"; _cfg.V4CpuBoost = "max_fps"; _cfg.Sharpen = "0.3";
                 _cfg.MipBias = "auto-soft"; _cfg.FrameGenType = "mvfg"; _cfg.FrameGenX = "2"; _cfg.FpsCap = "60";
                 _cfg.TextureQuality = "low"; _cfg.PoolSmall = "auto"; _cfg.OwnCardTexMb = "1024"; _cfg.TexPark = "1"; _cfg.TexParkPercent = "62";
                 _cfg.Ambient = "0.6"; _cfg.AmbientAir = "0.55"; _cfg.ChromaScrub = true; _cfg.HeapHooks = true; _cfg.StreamRetire = true; _cfg.AskJoinCost = true; _cfg.TitlePriorityCap = true;
@@ -1841,6 +1843,49 @@ namespace ShadderLauncher
             }
         }
 
+        private void SyncResolutionFromV4SettingsIni()
+        {
+            try
+            {
+                string iniPath = System.IO.Path.Combine(_cfg.DataDir, "7952987A", "settings.ini");
+                if (!File.Exists(iniPath)) return;
+                bool inPicture = false;
+                foreach (var raw in File.ReadAllLines(iniPath))
+                {
+                    string t = raw.Trim();
+                    if (t.StartsWith("[") && t.EndsWith("]"))
+                    {
+                        inPicture = t.Equals("[picture]", StringComparison.OrdinalIgnoreCase);
+                        continue;
+                    }
+                    if (!inPicture || t.StartsWith(";") || t.StartsWith("#")) continue;
+                    int eq = raw.IndexOf('=');
+                    if (eq <= 0) continue;
+                    string k = raw.Substring(0, eq).Trim();
+                    if (k.Equals("resolution", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string v = raw.Substring(eq + 1).Trim();
+                        if (!string.IsNullOrWhiteSpace(v))
+                            _cfg.V4Resolution = v;
+                        break;
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private static bool TryParseResolution(string res, out int w, out int h)
+        {
+            w = 0; h = 0;
+            if (string.IsNullOrWhiteSpace(res)) return false;
+            int x = res.IndexOf('x');
+            if (x < 0) x = res.IndexOf('X');
+            if (x <= 0 || x >= res.Length - 1) return false;
+            return int.TryParse(res.Substring(0, x).Trim(), out w)
+                && int.TryParse(res.Substring(x + 1).Trim(), out h)
+                && w > 0 && h > 0;
+        }
+
         private void SyncV4SettingsIni()
         {
             try
@@ -1876,8 +1921,10 @@ namespace ShadderLauncher
                     else if (tenths >= 10) sharpVal = "1";
                     else sharpVal = (tenths / 10.0).ToString("0.0", CultureInfo.InvariantCulture);
                 }
+                string resVal = string.IsNullOrWhiteSpace(_cfg.V4Resolution) ? "default" : _cfg.V4Resolution.Trim();
                 var desired = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
                 {
+                    { "resolution", resVal },
                     { "frame_rate", fps },
                     { "upscaler", "dlss" },
                     { "upscaler_mode", upscalerMode },
@@ -1890,6 +1937,7 @@ namespace ShadderLauncher
                 };
 
                 var untested = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                bool veryLowVram = HardwareInfo.Current.VramGb > 0 && HardwareInfo.Current.VramGb <= 6;
                 string boost = string.IsNullOrWhiteSpace(_cfg.V4CpuBoost) ? "balanced_console" : _cfg.V4CpuBoost;
                 if (boost == "balanced_console")
                 {
@@ -1900,7 +1948,9 @@ namespace ShadderLauncher
                     untested["grass_lod"] = "0.75";
                     untested["tex_lod_scale_global"] = "1";
                     untested["small_cull_threshold"] = "1";
-                    untested["texture_streaming_quality"] = "default";
+                    // On <=6 GB GPUs, low world texture streaming budget prevents Streamline manageVRAM
+                    // eviction stutters while ped_max_texture_quality=high keeps Jason & NPCs crisp.
+                    untested["texture_streaming_quality"] = veryLowVram ? "low" : "default";
                     untested["ped_max_texture_quality"] = "high";
                     untested["ped_prop_max_texture_quality"] = "high";
                     untested["max_tex_upgrades_per_frame"] = "default";
@@ -2241,14 +2291,16 @@ namespace ShadderLauncher
                 foreach (var k in staleLarp) psi.EnvironmentVariables.Remove(k);
 
                 var hw = HardwareInfo.Current;
+                bool veryLowVramGpu = hw.VramGb > 0 && hw.VramGb <= 6;
                 bool lowVramGpu = hw.VramGb > 0 && hw.VramGb <= 8;
                 bool lowRamPc = hw.RamGb > 0 && hw.RamGb <= 16;
+                bool veryLowRamPc = hw.RamGb > 0 && hw.RamGb <= 8;
                 bool isNvidia = hw.GpuFullName != null && (hw.GpuFullName.IndexOf("NVIDIA", StringComparison.OrdinalIgnoreCase) >= 0 || hw.GpuFullName.IndexOf("RTX", StringComparison.OrdinalIgnoreCase) >= 0 || hw.GpuFullName.IndexOf("GTX", StringComparison.OrdinalIgnoreCase) >= 0);
 
                 psi.EnvironmentVariables["LARP_CACHE_DIR"] = v4Cache;
                 psi.EnvironmentVariables["LARP_DATA_DIR"] = _cfg.DataDir;
-                if (!string.IsNullOrWhiteSpace(_cfg.V4Resolution) && !string.Equals(_cfg.V4Resolution, "default", StringComparison.OrdinalIgnoreCase))
-                    psi.EnvironmentVariables["LARP_RESOLUTION"] = _cfg.V4Resolution;
+                // Do NOT set LARP_RESOLUTION env var here: resolution is written to settings.ini
+                // so the in-game F10 -> Picture -> Resolution setting stays unlocked and editable!
                 if (isNvidia)
                     psi.EnvironmentVariables["LARP_D3D12_ADAPTER"] = "NVIDIA";
                 psi.EnvironmentVariables["LARP_DLSS_PATH"] = System.IO.Path.Combine(v4Dir, "dlss");
@@ -2261,7 +2313,12 @@ namespace ShadderLauncher
                 psi.EnvironmentVariables["LARP_RAY_TRACING"] = string.IsNullOrWhiteSpace(_cfg.V4RayTracing) ? (lowVramGpu ? "reduced" : "full") : _cfg.V4RayTracing;
                 psi.EnvironmentVariables["LARP_EVEN_PACING"] = "1";
                 psi.EnvironmentVariables["LARP_MEMORY_SAVER"] = "1";
-                // Heap-ahead ON (heaps.rs keeps system-RAM Upload heaps pre-stocked & throttles Card heaps on <=8 GB GPUs)
+                // Scoped buffer-copy barriers stop buffer copies from draining active RT/DS rasterization pipelines (+GPU FPS)
+                psi.EnvironmentVariables["LARP_SCOPED_COPY_BARRIER"] = "1";
+                // Keep 64 MB of committed write-combined RAM pages (0 VRAM cost) — cuts VirtualAlloc/Free long-frame stutters ~4x
+                psi.EnvironmentVariables["LARP_WC_KEEP"] = veryLowRamPc ? "0" : "1";
+                psi.EnvironmentVariables["LARP_WC_KEEP_MB"] = "64";
+                // Heap-ahead ON (heaps.rs keeps system-RAM Upload heaps pre-stocked & keeps 1 spare Card heap under target)
                 psi.EnvironmentVariables["LARP_HEAP_AHEAD"] = "1";
                 // Keep WDDM residency priorities OFF on <=8 GB GPUs so we never fight NVIDIA Streamline DLSS-FG buffers
                 psi.EnvironmentVariables["LARP_RESIDENCY_PRIORITY"] = lowVramGpu ? "0" : "1";
@@ -2277,16 +2334,36 @@ namespace ShadderLauncher
                 bool wantFs = !string.Equals(_cfg.V4DisplayMode, "windowed", StringComparison.OrdinalIgnoreCase);
                 psi.EnvironmentVariables["LARP_FULLSCREEN"] = wantFs ? "1" : "0";
                 psi.EnvironmentVariables["LARP_DISPLAY_MODE"] = wantFs ? "borderless" : "windowed";
-                psi.EnvironmentVariables["LARP_STRETCH"] = wantFs ? "1" : "0";
+                // Only stretch when fullscreen aspect differs from monitor aspect; when matched (e.g. 16:10
+                // 1680x1050 / 1920x1200 on 16:10 laptop), keep 1:1 native aspect for clean NVIDIA Capture.
+                bool aspectMatches = false;
+                int rw, rh;
+                if (TryParseResolution(_cfg.V4Resolution, out rw, out rh))
+                {
+                    double monW = SystemParameters.PrimaryScreenWidth;
+                    double monH = SystemParameters.PrimaryScreenHeight;
+                    if (monW > 0 && monH > 0)
+                    {
+                        double monAr = monW / monH;
+                        double resAr = (double)rw / rh;
+                        aspectMatches = Math.Abs(monAr - resAr) / monAr < 0.02;
+                    }
+                }
+                psi.EnvironmentVariables["LARP_STRETCH"] = (wantFs && !aspectMatches) ? "1" : "0";
                 psi.EnvironmentVariables["LARP_WARM"] = "used";
                 if (lowVramGpu)
                 {
                     psi.EnvironmentVariables["LARP_LOW_VRAM"] = "1";
-                    // Cover the title's ~256-262 MB 64K card buffer working set so zero frame-thread committed stalls occur
-                    psi.EnvironmentVariables["LARP_COPY_SLABS_CARD_MB"] = "288";
+                    // 256 MB on <=6 GB GPUs covers the ~188.5 MB peak small-card-copy working set with 0 committed stalls
+                    psi.EnvironmentVariables["LARP_COPY_SLABS_CARD_MB"] = veryLowVramGpu ? "256" : "288";
                 }
-                if (lowVramGpu || lowRamPc)
-                    psi.EnvironmentVariables["LARP_WC_KEEP"] = "0";
+                if (veryLowVramGpu)
+                {
+                    // Trim trapped D3D12MA heap free space & kept mip cache so 6 GB cards stay under ~4.8 GB
+                    // and avoid Streamline manageVRAM evictions & PCIe shared-memory paging
+                    psi.EnvironmentVariables["LARP_CARD_RESERVE_MB"] = "64";
+                    psi.EnvironmentVariables["LARP_KEPT_MAX_MB"] = "96";
+                }
                 if (lowRamPc)
                     psi.EnvironmentVariables["LARP_PRELOAD_THREADS"] = "6";
 

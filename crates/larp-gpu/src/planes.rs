@@ -344,6 +344,31 @@ pub(crate) fn aspect_viewport(buf: [u32; 2]) -> Option<D3D12_VIEWPORT> {
     aspect_viewport_for(buf, win)
 }
 
+/// Fits a 16:9 authored UI plane inside a native non-16:9 output viewport:
+/// - Wider than 16:9 (21:9, 32:9): centers horizontally so UI stays 16:9.
+/// - Taller than 16:9 (16:10 such as 1920x1200 / 1680x1050 / 2560x1600):
+///   centers vertically so UI/minimap stay crisp, un-stretched, and never clip off-screen.
+fn native_ui_viewport(mut vp: D3D12_VIEWPORT, size: [u32; 2], source_w: u64, source_h: u32) -> D3D12_VIEWPORT {
+    if source_h == 0 || size[0] == 0 || size[1] == 0 {
+        return vp;
+    }
+    if source_w * 9 != u64::from(source_h) * 16 {
+        return vp;
+    }
+    let out_w = u64::from(size[0]);
+    let out_h = u64::from(size[1]);
+    if out_w * 9 > out_h * 16 {
+        let width = vp.Width * (size[1] as f32 * 16.0 / 9.0) / size[0] as f32;
+        vp.TopLeftX += (vp.Width - width) * 0.5;
+        vp.Width = width;
+    } else if out_w * 9 < out_h * 16 {
+        let height = vp.Height * (size[0] as f32 * 9.0 / 16.0) / size[1] as f32;
+        vp.TopLeftY += (vp.Height - height) * 0.5;
+        vp.Height = height;
+    }
+    vp
+}
+
 pub(crate) fn record(
     host: &crate::host::Host,
     list: &ID3D12GraphicsCommandList,
@@ -401,11 +426,7 @@ pub(crate) fn record(
         if blend && !crate::hud_layout::active()
             && larp_core::NATIVE_OUTPUT.get() == Some(&(size[0], size[1])) {
             let source = plane.GetDesc();
-            if source.Height > 0 && source.Width * 9 == u64::from(source.Height) * 16 {
-                let width = vp.Width * (size[1] as f32 * 16.0 / 9.0) / size[0] as f32;
-                vp.TopLeftX += (vp.Width - width) * 0.5;
-                vp.Width = width;
-            }
+            vp = native_ui_viewport(vp, size, source.Width, source.Height);
         }
         if !blend && window_viewport.is_some() {
             list.ClearRenderTargetView(target, &[0.0, 0.0, 0.0, 1.0], None);
@@ -436,6 +457,36 @@ mod tests {
         let uw = aspect_viewport_for([3840, 2160], [3440, 1440]).unwrap();
         assert_eq!(uw.TopLeftY, 0.0);
         assert!((uw.Width - 2857.67).abs() < 1.0);
+    }
+
+    #[test]
+    fn native_ui_viewport_fits_16_10_and_21_9() {
+        let full_16_10 = D3D12_VIEWPORT {
+            TopLeftX: 0.0,
+            TopLeftY: 0.0,
+            Width: 1920.0,
+            Height: 1200.0,
+            MinDepth: 0.0,
+            MaxDepth: 1.0,
+        };
+        let ui_16_10 = native_ui_viewport(full_16_10, [1920, 1200], 3840, 2160);
+        assert_eq!(ui_16_10.TopLeftX, 0.0);
+        assert!((ui_16_10.Width - 1920.0).abs() < 0.5);
+        assert!((ui_16_10.Height - 1080.0).abs() < 0.5);
+        assert!((ui_16_10.TopLeftY - 60.0).abs() < 0.5);
+
+        let full_21_9 = D3D12_VIEWPORT {
+            TopLeftX: 0.0,
+            TopLeftY: 0.0,
+            Width: 3440.0,
+            Height: 1440.0,
+            MinDepth: 0.0,
+            MaxDepth: 1.0,
+        };
+        let ui_21_9 = native_ui_viewport(full_21_9, [3440, 1440], 3840, 2160);
+        assert_eq!(ui_21_9.TopLeftY, 0.0);
+        assert!((ui_21_9.Width - 2560.0).abs() < 0.5);
+        assert!((ui_21_9.TopLeftX - 440.0).abs() < 0.5);
     }
 
     #[test]

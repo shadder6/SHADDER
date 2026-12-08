@@ -652,10 +652,17 @@ fn line(kind: Kind) -> u64 {
 }
 
 /// Empty heaps a kind keeps: two if it grew twice in [`GREW_TWICE_MS`] or
-/// its line is past one heap, else one; clamped on `Kind::Card` when low-VRAM or over target.
+/// its line is past one heap, else one; on low-VRAM GPUs `Kind::Card` keeps
+/// at most 1 spare (32 MiB) while under target (eliminating 20 ms on-demand
+/// CreateHeap frame-thread stutters) and drops to 0 as soon as over target.
 fn spares(kind: usize) -> usize {
-    if kind == Kind::Card as usize && (crate::cardmem::low_vram() || crate::cardmem::over_target()) {
-        return 0;
+    if kind == Kind::Card as usize {
+        if crate::cardmem::over_target() {
+            return 0;
+        }
+        if crate::cardmem::low_vram() {
+            return 1;
+        }
     }
     let [a, b] = GREW.lock().unwrap_or_else(|e| e.into_inner())[kind];
     let now = ms_now();

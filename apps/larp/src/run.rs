@@ -169,11 +169,12 @@ pub fn run(
     larp_hle::modules::placement::start();
     // The settings file before the hooks that read it.
     larp_hle::settings::load(larp_hle::runtime::title().settings_file());
-    // An output wider than 16:9 (2560x1080, 3440x1440, 5120x1440, a monitor's
-    // own size) is made the title's own display mode (gamingwithhomie/larp
-    // 8e0097f14, there for 3440x1440 alone); 16:9 sizes go as before.
+    // Any output size outside the title's 5 built-in 16:9 modes (16:10 sizes
+    // like 1920x1200 / 1680x1050 / 1440x900 / 2560x1600, ultrawide 21:9/32:9,
+    // or custom WxH) is made the title's own native display mode so fullscreen
+    // and capture (NVIDIA ShadowPlay / OBS) have zero black borders or stretch.
     if let Some(res) = larp_hle::settings::output_size()
-        && larp_hle::settings::wider_than_16_9(res)
+        && larp_hle::settings::needs_native_mode(res)
     {
         // SAFETY: the mapped image is live and no title thread has started.
         unsafe { crate::hooks::ultrawide_output(&hash, image.base(), res)? };

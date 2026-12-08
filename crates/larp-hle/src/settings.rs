@@ -151,10 +151,21 @@ fn parse(s: &Setting, value: &str) -> Option<Pick> {
         .map(Some)
 }
 
-/// Whether an output of `w` x `h` is wider than 16:9 (21:9, 32:9): one made
-/// the title's own display mode (`apps/larp` `ultrawide_output`).
+/// Whether an output of `w` x `h` is wider than 16:9 (21:9, 32:9).
 pub fn wider_than_16_9((w, h): (u32, u32)) -> bool {
     u64::from(w) * 9 > u64::from(h) * 16
+}
+
+/// Whether an output of `w` x `h` needs the native SDR mode patch
+/// (`apps/larp` `ultrawide_output`): any valid resolution outside the title's
+/// 5 built-in 16:9 modes (so 16:10 sizes like 1920x1200, 1680x1050, 1440x900,
+/// 2560x1600, ultrawide 21:9/32:9, and custom WxH all run natively).
+pub fn needs_native_mode((w, h): (u32, u32)) -> bool {
+    !matches!(
+        (w, h),
+        (3840, 2160) | (2560, 1440) | (1920, 1080) | (1664, 936) | (1280, 720)
+    ) && w >= 1280
+        && h >= 720
 }
 
 /// A `WxH` text of a size wider than 16:9, 720 to 4320 high and at most
@@ -163,6 +174,14 @@ fn wide_size(text: &str) -> Option<(u32, u32)> {
     let (w, h) = text.trim().to_ascii_lowercase().split_once('x').map(|(w, h)| (w.trim().parse().ok(), h.trim().parse().ok()))?;
     let size = (w?, h?);
     (wider_than_16_9(size) && (720..=4320).contains(&size.1) && size.0 <= 16384).then_some(size)
+}
+
+/// Any valid `WxH` custom output size (16:10, 16:9, 21:9, 32:9), 1280..=16384 wide
+/// and 720..=4320 high (sides rounded down to a multiple of 8).
+fn custom_size(text: &str) -> Option<(u32, u32)> {
+    let (w, h) = text.trim().to_ascii_lowercase().split_once('x').map(|(w, h)| (w.trim().parse::<u32>().ok(), h.trim().parse::<u32>().ok()))?;
+    let (w, h) = (w? & !7, h? & !7);
+    ((1280..=16384).contains(&w) && (720..=4320).contains(&h)).then_some((w, h))
 }
 
 /// The environment's value for `s`, if a variable fixes it.
@@ -221,14 +240,14 @@ fn env(s: &Setting) -> Option<(String, f64)> {
             "4" => Some(3.0),
             t => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(t)).map(|c| c.value),
         },
-        // One of the listed sizes, by its text (`2560x1440`), or any size
-        // wider than 16:9 (a monitor's own, made the title's mode).
+        // One of the listed sizes, by its text (`1920x1200`, `1920x1080`), or any valid
+        // custom `WxH` size (16:10, 16:9, 21:9, 32:9).
         Target::OutputSize { .. } => s
             .choices
             .iter()
             .find(|c| c.text.eq_ignore_ascii_case(text.trim()))
             .map(|c| c.value)
-            .or_else(|| wide_size(&text).map(|(w, h)| larp_game::settings::size(w, h))),
+            .or_else(|| custom_size(&text).map(|(w, h)| larp_game::settings::size(w, h))),
         // The levels down, 0 to 2 (0 or 1 for a switch), or one of the
         // option's own values.
         Target::TextureDetail | Target::FirstPerson => match text.trim() {
@@ -430,9 +449,10 @@ pub fn load(path: PathBuf) {
         }
     );
     for o in opts.iter().filter(|o| matches!(o.def.target, Target::OutputSize { .. })) {
-        let given = match &o.env {
-            Some((_, v)) => format!("{} from {}", o.number(*v), o.def.env.unwrap_or_default()),
-            None => "the title's own, its saved setting".to_owned(),
+        let given = match (&o.env, o.running) {
+            (Some((_, v)), _) => format!("{} from {}", o.number(*v), o.def.env.unwrap_or_default()),
+            (None, Some(i)) => format!("{} from settings.ini", o.def.choices[i].text),
+            (None, None) => "the title's own, its saved setting".to_owned(),
         };
         println!("resolution     the title's output size this run: {given}");
     }
@@ -447,13 +467,13 @@ pub fn load(path: PathBuf) {
     });
 }
 
-/// The output size this run asks for (the environment's); `None` where the
-/// title keeps its own saved one. Known from [`load`] on.
+/// The output size this run asks for (environment or settings.ini / F10); `None`
+/// where the title keeps its own saved one. Known from [`load`] on.
 pub fn output_size() -> Option<(u32, u32)> {
     let guard = state();
     let s = guard.as_ref()?;
     let o = s.opts.iter().find(|o| matches!(o.def.target, Target::OutputSize { .. }))?;
-    o.env.as_ref().map(|(_, v)| size_of(*v))
+    o.written().map(size_of)
 }
 
 /// The title's settings manager is hooked: its apply always, its update's
@@ -854,7 +874,7 @@ mod floor_tests {
 
 #[cfg(test)]
 mod wide_tests {
-    use super::{wide_size, wider_than_16_9};
+    use super::{custom_size, needs_native_mode, wide_size, wider_than_16_9};
 
     #[test]
     fn only_sizes_wider_than_16_9_go_native() {
@@ -867,6 +887,22 @@ mod wide_tests {
         assert_eq!(wide_size("20000x1440"), None);
         assert_eq!(wide_size("3440x"), None);
         assert!(!wider_than_16_9((3840, 2160)) && wider_than_16_9((2560, 1080)));
+    }
+
+    #[test]
+    fn native_mode_covers_16_10_and_ultrawide() {
+        assert!(!needs_native_mode((1920, 1080)));
+        assert!(!needs_native_mode((2560, 1440)));
+        assert!(!needs_native_mode((3840, 2160)));
+        assert!(!needs_native_mode((1664, 936)));
+        assert!(!needs_native_mode((1280, 720)));
+        assert!(needs_native_mode((1920, 1200)));
+        assert!(needs_native_mode((1680, 1050)));
+        assert!(needs_native_mode((1440, 900)));
+        assert!(needs_native_mode((2560, 1600)));
+        assert!(needs_native_mode((3440, 1440)));
+        assert_eq!(custom_size("1920x1200"), Some((1920, 1200)));
+        assert_eq!(custom_size("1680x1050"), Some((1680, 1048)));
     }
 }
 
