@@ -1,5 +1,5 @@
 ===============================================================================
-  SHADDER Reloaded (v8.0) — HOW TO PLAY & SETUP GUIDE
+  SHADDER v9.0 — HOW TO PLAY & SETUP GUIDE
 ===============================================================================
 
 IMPORTANT:
@@ -20,13 +20,15 @@ IMPORTANT:
 -------------------------------------------------------------------------------
 2. FIRST-TIME SETUP (3 STEPS)
 -------------------------------------------------------------------------------
-  STEP 1 — Install Official DLSS & FSR Libraries (Run Once)
+  STEP 1 — Install Official DLSS, FSR & Streamline Libraries (Run Once)
     Double-click `Install-Upscalers.cmd`.
-    It downloads the official, SHA-256-verified NVIDIA DLSS and AMD FidelityFX
-    FSR 3.1.6 Frame Generation DLLs directly from NVIDIA's and AMD's official
-    GitHub repositories into `engine-v4\dlss` and `engine-v4\fsr`.
-    (Note: Streamline / DLSS-G is only needed on RTX 40/50 cards; RTX 20/30
-    and AMD users can skip Streamline and use HUD-less FSR 3.1.6 Frame Gen.)
+    It downloads the official, SHA-256-verified NVIDIA DLSS, AMD FidelityFX
+    FSR 3.1.6, and NVIDIA Streamline 2.14.16 DLLs directly from NVIDIA's and
+    AMD's official GitHub repositories into `engine-v4\dlss`, `engine-v4\fsr`,
+    and `engine-v4\streamline`.
+    (TIP for RTX 20/30 laptop & desktop GPUs: ACCEPT the Streamline download!
+    Pair it with the 1-click MFG Unlocker button inside `Shadder.exe` for
+    smooth, zero-trail 2x–4x DLSS Frame Generation on RTX 20/30 cards!)
 
   STEP 2 — Laptop / Dual-GPU Users (Automatic in Reloaded!)
     `Shadder.exe` now automatically registers `engine-v4\shadder-v4-engine.exe`
@@ -35,32 +37,36 @@ IMPORTANT:
     on NVIDIA systems to prevent Optimus startup crashes (`0x887A0004` /
     exit `-1073740791`).
 
-  STEP 3 — Launch SHADDER Reloaded
-    Double-click `Shadder.exe` (close any older `Shadder-v7.0.exe` first).
+  STEP 3 — Launch SHADDER v9.0
+    Double-click `Shadder.exe` (close any older Shadder version first).
     1. Click Browse and select your `game_scarlett_master.exe`.
     2. Pick your hardware preset:
          - 6 GB Laptop (RTX 3060 / 4050) [Recommended Default]:
              Console: series-s | Resolution: 1920x1080 | Upscaler: DLSS Balanced
-             DLSS Preset: K (clean, no green/red outlines) | Stream Budget: 2200 MB
+             DLSS Preset: K | Texture Detail: Full | Stream Budget: 2200 MB
              Frame Gen: MVFG 2x (zero car-driving trail) or DLSS + MFG-Unlocker
-             Sharpening: CAS (0.3) + ChromaScrub | Shadows: Soft Low / BVH Low
+             Sharpening: NIS Luminance (0.3, zero red/green outlines)
          - 8 GB GPU (RTX 3070 / 4060 / RX 7600):
              Console: series-s | Resolution: 1920x1080 | Upscaler: DLSS Balanced
-             Stream Budget: 2600 MB | Frame Gen: MVFG 2x (or DLSS-G) | Sharpening: CAS (0.3)
+             Stream Budget: 2600 MB | Frame Gen: MVFG 2x (or DLSS-G) | Sharpening: NIS (0.3)
          - 12 GB+ GPU (RTX 4070+ / 50 Series):
              Console: series-x | Resolution: 1440p or 4K | Upscaler: DLSS Quality
-             Frame Gen: MVFG 2x or DLSS-G | Stream Budget: default
+             Frame Gen: DLSS-G or MVFG 2x | Stream Budget: default
     3. Click PLAY.
 
-  OPTIONAL — MFG-UNLOCKER FOR RTX 20 / 30 DLSS FRAME GEN (USER-SUPPLIED):
-    SHADDER does NOT ship third-party MFG-Unlocker DLLs. If you have your own
-    MFG-Unlocker (`MFGUnlocker.dll`, `winmm.dll`, or `version.dll`) and NVIDIA
-    Streamline DLLs in `engine-v4\streamline` (or `sdk\streamline`):
-      1. Drop your MFG-Unlocker DLL into `engine-v4\mfg\MFGUnlocker.dll`
-         (or leave `version.dll` beside `game_scarlett_master.exe`).
-      2. In `Shadder.exe`, set `Frame Generation = dlss` and click PLAY.
-      3. `Shadder.exe` auto-enables `LARP_MFG_UNLOCKER=1` + Streamline DLSS-G.
-         Press `Backspace` in-game to open the MFG-Unlocker overlay menu.
+  1-CLICK MFG-UNLOCKER FOR RTX 20 / 30 DLSS FRAME GEN (OPTIONAL, FREE FPS BOOST!):
+    SHADDER does NOT redistribute third-party MFG-Unlocker binaries inside the
+    ZIP, so `Shadder.exe` includes a built-in 1-click verified installer:
+      1. Run `Install-Upscalers.cmd` and press `Y` for **NVIDIA Streamline**.
+      2. Open `Shadder.exe` -> **Display & DLSS** -> click
+         **"Install / Update MFG Unlocker (RTX 20/30)"**.
+      3. `Shadder.exe` downloads the latest `dashdogy/MFG-Unlocker` (MIT) from
+         GitHub, verifies BOTH the ZIP and DLL SHA-256 checksums, installs it
+         to `engine-v4\mfg\winmm.dll`, and sets `Frame Generation = dlss`.
+      4. Click **PLAY** and press **`Backspace`** in-game to open the MFG
+         Unlocker overlay (2x recommended on 6 GB laptops; zero car trail!).
+      (Manual option: you can also drop your own `MFGUnlocker.dll`, `winmm.dll`,
+      or `version.dll` into `engine-v4\mfg\` or beside `game_scarlett_master.exe`.)
 
 -------------------------------------------------------------------------------
 3. WHAT TO EXPECT ON FIRST LAUNCH & OFFLINE SHADER PRE-COMPILATION

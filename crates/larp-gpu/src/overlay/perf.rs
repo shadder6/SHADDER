@@ -329,7 +329,7 @@ mod sampler {
                 Row {
                     band: Band::Plain,
                     spans: vec![
-                        span(0, "SHADDER Reloaded", Tone::Rgb([0xFF, 0x3B, 0x8D])),
+                        span(0, "SHADDER v9.0", Tone::Rgb([0xFF, 0x3B, 0x8D])),
                         right("F10 / F11", Tone::Dim),
                     ],
                 },

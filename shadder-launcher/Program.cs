@@ -3,9 +3,13 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
+using System.Net;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
 using System.Windows;
@@ -207,7 +211,7 @@ namespace ShadderLauncher
 
             // Smart auto-tuned defaults based on the user's detected GPU VRAM
             var hw = HardwareInfo.Current;
-            V4SubrenderWorkers = Math.Min(8, Math.Max(4, hw.LogicalThreads / 2)).ToString(CultureInfo.InvariantCulture);
+            V4SubrenderWorkers = Math.Min(5, Math.Max(4, hw.LogicalThreads / 2)).ToString(CultureInfo.InvariantCulture);
             if (hw.VramGb > 0 && hw.VramGb <= 6)
             {
                 Preset = "6gb_balanced";
@@ -284,7 +288,7 @@ namespace ShadderLauncher
         public string EngineCore = "v4_cnf";
         public string V4CardBudgetMb = "default";
         public string V4StreamBudgetMb = "2200";
-        public string V4SubrenderWorkers = "8";
+        public string V4SubrenderWorkers = "5";
         public string V4RtPositionsMb = "192";
         public string V4DlssPreset = "K";
         public string V4Resolution = "1920x1080";
@@ -1081,7 +1085,7 @@ namespace ShadderLauncher
             var rtStack = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             rtStack.Children.Add(new Border { Width = 3, Height = 28, CornerRadius = new CornerRadius(2), Background = B("#FF4DA6"), Margin = new Thickness(0, 0, 12, 0) });
             var rtText = new StackPanel();
-            rtText.Children.Add(new TextBlock { Text = "Reloaded v8.0", Foreground = Brushes.White, FontWeight = FontWeights.SemiBold, FontSize = 13 });
+            rtText.Children.Add(new TextBlock { Text = "v9.0", Foreground = Brushes.White, FontWeight = FontWeights.SemiBold, FontSize = 13 });
             var readyRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
             readyRow.Children.Add(new Ellipse { Width = 7, Height = 7, Fill = B("#34D399"), Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
             _homeStatusDotLabel = new TextBlock { Text = "Ready to Play", Foreground = B("#A8A1C4"), FontSize = 11.5 };
@@ -1202,6 +1206,20 @@ namespace ShadderLauncher
             AddSettingRow(sp, "DLSS Model Preset", "K (Transformer) gives crispest detail at 540p", _cbDlssPreset);
             AddSettingRow(sp, "Texture Mip LOD Bias", "auto-soft eliminates soft upscaled roads without shimmer", _cbMipBias);
             AddSettingRow(sp, "Frame Generation", "mvfg = zero-trail built-in 2x-4x • dlss = Streamline DLSS-G (auto-loads MFG-Unlocker on RTX 20/30) • fsr = AMD FSR 3", _cbFgType);
+            var btnMfgInstall = new Button
+            {
+                Content = "Install / Update MFG Unlocker (RTX 20/30)",
+                Padding = new Thickness(14, 6, 14, 6),
+                Foreground = Brushes.White,
+                Background = B("#FF2E93"),
+                BorderBrush = B("#55FFFFFF"),
+                BorderThickness = new Thickness(1),
+                Cursor = Cursors.Hand,
+                FontWeight = FontWeights.SemiBold,
+                FontSize = 12
+            };
+            btnMfgInstall.Click += (s, e) => InstallMfgUnlockerAsync(btnMfgInstall);
+            AddSettingRow(sp, "MFG Unlocker (RTX 20/30)", "Downloads SHA-256-verified dashdogy/MFG-Unlocker (MIT) into engine-v4\\mfg\\winmm.dll for zero-trail DLSS FG", btnMfgInstall);
             AddSettingRow(sp, "Frame Gen Multiplier", "2 = 2x Frame Generation (0 disables)", _cbFgX);
             AddSettingRow(sp, "Frame Rate Cap", "60 prevents menu runaway; 1000 = uncapped", _cbFpsCap);
 
@@ -1294,7 +1312,7 @@ namespace ShadderLauncher
             _cbV4StreamBudget = MakeCombo(new[] { "default", "2000", "2200", "2400", "2800", "3200" });
             _cbV4Workers = MakeCombo(new[] { "8", "7", "6", "5", "4" });
             _cbV4RtPos = MakeCombo(new[] { "192", "256", "384", "512" });
-            AddSettingRow(sp, "Active Engine Core", "v4_cnf = SHADDER Reloaded v8.0 (DILIH 1.2.3 Base + 6 GB VRAM Survival + Smooth FG Pacer + Sampler Prime + InterpHigh + AVX2 Diff + Fat LTO)", _cbEngineCore);
+            AddSettingRow(sp, "Active Engine Core", "v4_cnf = SHADDER v9.0 (DILIH 1.2.4 Shaders + PR #2811 NVIDIA Fix + WDDM Residency + Lock-Free Regions + Heap-Ahead + 6 GB VRAM Survival + Fat LTO)", _cbEngineCore);
             AddSettingRow(sp, "Display Mode (F11 / Alt+Enter)", "fullscreen = Frameless Borderless Fullscreen (no title bar, Direct Flip) | windowed = Resizable window (press F11 or Alt+Enter anytime)", _cbV4DisplayMode);
             AddSettingRow(sp, "Ray Tracing Profile", "full = console RTGI + RT shadows (10+ GB GPUs) | reduced = clean RTGI + Medium Sun / Low BVH (+FPS & -VRAM on 6-8 GB GPUs) | off = lightest RT", _cbV4RayTracing);
             AddSettingRow(sp, "Output Resolution", "1920x1080 = crisp console look | 1664x936 = ~25% lighter GPU/FG load (applied at boot via LARP_RESOLUTION)", _cbV4Res);
@@ -1572,7 +1590,7 @@ namespace ShadderLauncher
             if (preset == "6gb_balanced")
             {
                 _cfg.ConsoleProfile = "series-s"; _cfg.RenderRes = "540"; _cfg.DlssMode = "balanced"; _cfg.DlssPreset = "k"; _cfg.V4DlssPreset = "K";
-                _cfg.V4RayTracing = "reduced"; _cfg.V4StreamBudgetMb = "2200"; _cfg.V4RtPositionsMb = "192"; _cfg.V4CpuBoost = "balanced_console"; _cfg.Sharpen = "0.3";
+                _cfg.V4RayTracing = "reduced"; _cfg.V4StreamBudgetMb = "2200"; _cfg.V4RtPositionsMb = "192"; _cfg.V4SubrenderWorkers = "5"; _cfg.V4TextureDetail = "full"; _cfg.V4CpuBoost = "balanced_console"; _cfg.Sharpen = "0.3";
                 _cfg.MipBias = "auto-soft"; _cfg.FrameGenType = "mvfg"; _cfg.FrameGenX = "2"; _cfg.FpsCap = "60";
                 _cfg.TextureQuality = "half"; _cfg.PoolSmall = "auto"; _cfg.OwnCardTexMb = "1280"; _cfg.TexPark = "1"; _cfg.TexParkPercent = "72";
                 _cfg.Ambient = "0.8"; _cfg.AmbientAir = "0.7"; _cfg.ChromaScrub = true; _cfg.HeapHooks = true; _cfg.StreamRetire = true; _cfg.AskJoinCost = true; _cfg.TitlePriorityCap = true;
@@ -1887,7 +1905,7 @@ namespace ShadderLauncher
                     untested["vehicle_hd_count"] = "default";
                     untested["tree_tessellation_enabled"] = "off";
                     untested["water_tessellation_quality"] = "low";
-                    untested["hair_gpu_memory_budget"] = "low";
+                    untested["hair_gpu_memory_budget"] = "default";
                     untested["map_msaa"] = "off";
                     untested["ssro_sample_count"] = "default";
                 }
@@ -1908,7 +1926,7 @@ namespace ShadderLauncher
                     untested["vehicle_hd_count"] = "default";
                     untested["tree_tessellation_enabled"] = "off";
                     untested["water_tessellation_quality"] = "low";
-                    untested["hair_gpu_memory_budget"] = "low";
+                    untested["hair_gpu_memory_budget"] = "default";
                     untested["map_msaa"] = "off";
                     untested["ssro_sample_count"] = "2";
                 }
@@ -2018,13 +2036,141 @@ namespace ShadderLauncher
             catch { }
         }
 
+        private void InstallMfgUnlockerAsync(Button btn)
+        {
+            string v4Dir = System.IO.Path.Combine(_rootDir, "engine-v4");
+            string v4Exe = System.IO.Path.Combine(v4Dir, "shadder-v4-engine.exe");
+            if (!File.Exists(v4Exe))
+            {
+                MessageBox.Show("Missing engine-v4\\shadder-v4-engine.exe.", "SHADDER v9.0", MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+            if (Process.GetProcessesByName("shadder-v4-engine").Length > 0)
+            {
+                MessageBox.Show("Please close the running game before installing or updating MFG Unlocker.", "SHADDER v9.0", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            var confirm = MessageBox.Show(
+                "Download the latest MFG Unlocker from github.com/dashdogy/MFG-Unlocker (MIT third-party mod, not part of SHADDER),\n" +
+                "verify both ZIP and DLL SHA-256 checksums, and install it to engine-v4\\mfg\\winmm.dll?\n\n" +
+                "Also make sure NVIDIA Streamline is installed (run Install-Upscalers.cmd -> Streamline) for DLSS Frame Generation on RTX 20/30 GPUs.",
+                "Install MFG Unlocker (RTX 20/30)", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            if (confirm != MessageBoxResult.Yes) return;
+
+            btn.IsEnabled = false;
+            btn.Content = "Downloading & Verifying...";
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                string err = null;
+                string ver = "";
+                try
+                {
+                    ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+                    using (var wc = new WebClient())
+                    {
+                        wc.Headers[HttpRequestHeader.UserAgent] = "SHADDER-v9.0";
+                        string sumsText = wc.DownloadString("https://github.com/dashdogy/MFG-Unlocker/releases/latest/download/SHA256SUMS.txt");
+                        string zipName = null, zipSha = null, dllSha = null;
+                        foreach (var raw in sumsText.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                        {
+                            var parts = raw.Trim().Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                            if (parts.Length < 2) continue;
+                            string h = parts[0].Trim().ToLowerInvariant();
+                            string n = parts[parts.Length - 1].Trim().TrimStart('*');
+                            if (h.Length != 64) continue;
+                            if (n.StartsWith("MFGUnlocker-", StringComparison.OrdinalIgnoreCase) && n.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                            {
+                                zipName = n; zipSha = h;
+                            }
+                            else if (string.Equals(n, "MFGUnlocker.dll", StringComparison.OrdinalIgnoreCase))
+                            {
+                                dllSha = h;
+                            }
+                        }
+                        if (string.IsNullOrEmpty(zipName) || string.IsNullOrEmpty(zipSha) || string.IsNullOrEmpty(dllSha))
+                            throw new InvalidDataException("SHA256SUMS.txt did not contain expected MFGUnlocker entries.");
+
+                        ver = zipName.Substring("MFGUnlocker-".Length);
+                        if (ver.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) ver = ver.Substring(0, ver.Length - 4);
+
+                        byte[] zipBytes = wc.DownloadData("https://github.com/dashdogy/MFG-Unlocker/releases/latest/download/" + zipName);
+                        using (var sha = SHA256.Create())
+                        {
+                            string gotZip = BitConverter.ToString(sha.ComputeHash(zipBytes)).Replace("-", "").ToLowerInvariant();
+                            if (gotZip != zipSha) throw new InvalidDataException(zipName + " failed SHA-256 verification.");
+                        }
+
+                        byte[] dllBytes = null;
+                        using (var ms = new MemoryStream(zipBytes))
+                        using (var za = new ZipArchive(ms, ZipArchiveMode.Read))
+                        {
+                            var entry = za.Entries.FirstOrDefault(e => string.Equals(e.Name, "MFGUnlocker.dll", StringComparison.OrdinalIgnoreCase));
+                            if (entry == null) throw new InvalidDataException(zipName + " did not contain MFGUnlocker.dll.");
+                            using (var es = entry.Open())
+                            using (var outMs = new MemoryStream())
+                            {
+                                es.CopyTo(outMs);
+                                dllBytes = outMs.ToArray();
+                            }
+                        }
+                        using (var sha = SHA256.Create())
+                        {
+                            string gotDll = BitConverter.ToString(sha.ComputeHash(dllBytes)).Replace("-", "").ToLowerInvariant();
+                            if (gotDll != dllSha) throw new InvalidDataException("MFGUnlocker.dll failed SHA-256 verification.");
+                        }
+
+                        string mfgDir = System.IO.Path.Combine(v4Dir, "mfg");
+                        Directory.CreateDirectory(mfgDir);
+                        string dstDll = System.IO.Path.Combine(mfgDir, "winmm.dll");
+                        string tmpDll = dstDll + ".download";
+                        File.WriteAllBytes(tmpDll, dllBytes);
+                        if (File.Exists(dstDll)) File.Replace(tmpDll, dstDll, null);
+                        else File.Move(tmpDll, dstDll);
+                        File.WriteAllText(System.IO.Path.Combine(mfgDir, "MFGUnlocker-version.txt"), ver + "\r\n", Encoding.UTF8);
+                    }
+                }
+                catch (Exception ex) { err = ex.Message; }
+
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    btn.IsEnabled = true;
+                    btn.Content = "Install / Update MFG Unlocker (RTX 20/30)";
+                    if (err != null)
+                    {
+                        MessageBox.Show("MFG Unlocker install failed:\n" + err, "SHADDER v9.0", MessageBoxButton.OK, MessageBoxImage.Error);
+                        return;
+                    }
+                    _cfg.FrameGenType = "dlss";
+                    if (_cbFgType != null) _cbFgType.SelectedItem = "dlss";
+                    SaveAll();
+                    bool hasSl = File.Exists(System.IO.Path.Combine(v4Dir, "streamline", "sl.interposer.dll"))
+                        || (!string.IsNullOrWhiteSpace(_cfg.StreamlineDir) && File.Exists(System.IO.Path.Combine(_cfg.StreamlineDir, "sl.interposer.dll")));
+                    string slNote = hasSl
+                        ? "NVIDIA Streamline detected! Click PLAY and press Backspace in-game for the MFG Unlocker menu."
+                        : "Next step: run Install-Upscalers.cmd and accept NVIDIA Streamline so DLSS Frame Generation activates, then click PLAY (Backspace opens its menu).";
+                    MessageBox.Show("MFG Unlocker " + ver + " verified & installed to engine-v4\\mfg\\winmm.dll!\nFrame Generation switched to dlss.\n\n" + slNote,
+                        "MFG Unlocker Ready", MessageBoxButton.OK, MessageBoxImage.Information);
+                    Toast("MFG Unlocker " + ver + " installed & verified!");
+                }));
+            });
+        }
+
         private void LaunchGameV4()
         {
             string v4Dir = System.IO.Path.Combine(_rootDir, "engine-v4");
             string v4Exe = System.IO.Path.Combine(v4Dir, "shadder-v4-engine.exe");
             if (!File.Exists(v4Exe))
             {
-                MessageBox.Show("Missing SHADDER Reloaded engine binary:\n" + v4Exe, "Shadder", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show("Missing SHADDER v9.0 engine binary:\n" + v4Exe, "Shadder", MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+            string shaderReplaceDir = System.IO.Path.Combine(v4Dir, "shader-replace");
+            if (!Directory.Exists(shaderReplaceDir) || Directory.GetFiles(shaderReplaceDir, "*.dxil").Length == 0)
+            {
+                MessageBox.Show(
+                    "Missing required shader replacements folder:\n" + shaderReplaceDir + "\n\n" +
+                    "Please re-extract the full SHADDER v9.0 ZIP (including engine-v4\\shader-replace\\) so the game can launch.",
+                    "SHADDER v9.0 — Missing Files", MessageBoxButton.OK, MessageBoxImage.Error);
                 return;
             }
             if (!File.Exists(_cfg.GameExe))
@@ -2060,7 +2206,7 @@ namespace ShadderLauncher
             try
             {
                 // Timestamped non-overwriting log file (prunes beyond newest 20 runs)
-                string logPath = System.IO.Path.Combine(_cfg.LogDir, "shadder-reloaded-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".log");
+                string logPath = System.IO.Path.Combine(_cfg.LogDir, "shadder-v9.0-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".log");
                 try
                 {
                     var oldLogs = new DirectoryInfo(_cfg.LogDir).GetFiles("shadder-*.log")
@@ -2102,10 +2248,13 @@ namespace ShadderLauncher
                 psi.EnvironmentVariables["LARP_DLSS_PATH"] = System.IO.Path.Combine(v4Dir, "dlss");
                 psi.EnvironmentVariables["LARP_FSR_PATH"] = System.IO.Path.Combine(v4Dir, "fsr");
                 psi.EnvironmentVariables["LARP_DLSS_PRESET"] = string.IsNullOrWhiteSpace(_cfg.V4DlssPreset) ? "K" : _cfg.V4DlssPreset;
-                psi.EnvironmentVariables["LARP_SHARPEN_MODE"] = "cas";
+                psi.EnvironmentVariables["LARP_SHARPEN_MODE"] = "nis";
                 psi.EnvironmentVariables["LARP_RAY_TRACING"] = string.IsNullOrWhiteSpace(_cfg.V4RayTracing) ? (lowVramGpu ? "reduced" : "full") : _cfg.V4RayTracing;
                 psi.EnvironmentVariables["LARP_EVEN_PACING"] = "1";
                 psi.EnvironmentVariables["LARP_MEMORY_SAVER"] = "1";
+                psi.EnvironmentVariables["LARP_HEAP_AHEAD"] = "1";
+                psi.EnvironmentVariables["LARP_RESIDENCY_PRIORITY"] = "1";
+                psi.EnvironmentVariables["LARP_WATER_CLEAR"] = "1";
                 psi.EnvironmentVariables["LARP_SUBRENDER_WORKERS"] = _cfg.V4SubrenderWorkers;
                 psi.EnvironmentVariables["LARP_RT_POSITIONS_MB"] = _cfg.V4RtPositionsMb;
                 psi.EnvironmentVariables["LARP_RT_FAST_TRACE"] = "1";
@@ -2118,6 +2267,7 @@ namespace ShadderLauncher
                 {
                     psi.EnvironmentVariables["LARP_LOW_VRAM"] = "1";
                     psi.EnvironmentVariables["LARP_COPY_SLABS_CARD_MB"] = "192";
+                    psi.EnvironmentVariables["LARP_KEPT_MAX_MB"] = hw.VramGb <= 6 ? "160" : "256";
                 }
                 if (lowVramGpu || lowRamPc)
                     psi.EnvironmentVariables["LARP_WC_KEEP"] = "0";
@@ -2179,6 +2329,8 @@ namespace ShadderLauncher
                     }
                 }
 
+                var launchTime = DateTime.UtcNow;
+                var earlyErrors = new List<string>();
                 var proc = Process.Start(psi);
                 if (proc != null)
                 {
@@ -2187,14 +2339,46 @@ namespace ShadderLauncher
                         try { proc.PriorityClass = ProcessPriorityClass.High; } catch { }
                     }
                     var logLock = new object();
-                    File.WriteAllText(logPath, "# SHADDER Reloaded v8.0 (DILIH 1.2.3 Base + PR #2811 NVIDIA Fix + 6 GB VRAM Survival + Fullscreen Fix + MVFG/Streamline+MFG-Unlocker + Reflex Sleep Skip + CAS ChromaScrub + AVX2 Diff + Fat LTO) - " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " | " + hw.GpuShortName + " (" + hw.VramLabel + ") | " + hw.CpuShortName + "\r\n", Encoding.UTF8);
+                    File.WriteAllText(logPath, "# SHADDER v9.0 (DILIH 1.2.4 Shaders + PR #2811 NVIDIA Fix + WDDM Residency + Lock-Free Regions + Heap-Ahead + 6 GB VRAM Survival + Water Clear + NIS Luminance Sharpening + MVFG/Streamline+MFG-Unlocker + Fat LTO) - " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " | " + hw.GpuShortName + " (" + hw.VramLabel + ") | " + hw.CpuShortName + "\r\n", Encoding.UTF8);
                     proc.OutputDataReceived += (s, ev) => { if (ev.Data != null) { lock (logLock) { try { File.AppendAllText(logPath, ev.Data + "\r\n"); } catch { } } } };
-                    proc.ErrorDataReceived += (s, ev) => { if (ev.Data != null) { lock (logLock) { try { File.AppendAllText(logPath, "[ERR] " + ev.Data + "\r\n"); } catch { } } } };
+                    proc.ErrorDataReceived += (s, ev) =>
+                    {
+                        if (ev.Data != null)
+                        {
+                            lock (logLock)
+                            {
+                                if (earlyErrors.Count < 12) earlyErrors.Add(ev.Data);
+                                try { File.AppendAllText(logPath, "[ERR] " + ev.Data + "\r\n"); } catch { }
+                            }
+                        }
+                    };
+                    proc.EnableRaisingEvents = true;
+                    proc.Exited += (s, ev) =>
+                    {
+                        try
+                        {
+                            int code = proc.ExitCode;
+                            if (code != 0 && (DateTime.UtcNow - launchTime).TotalSeconds < 10.0)
+                            {
+                                string tail;
+                                lock (logLock) { tail = string.Join("\n", earlyErrors.ToArray()); }
+                                Dispatcher.BeginInvoke(new Action(() =>
+                                {
+                                    MessageBox.Show(
+                                        "SHADDER v9.0 exited unexpectedly (code " + code + ").\n\n" +
+                                        (string.IsNullOrWhiteSpace(tail) ? "See log for details." : tail) +
+                                        "\n\nLog: " + logPath,
+                                        "SHADDER v9.0 — Startup Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                                }));
+                            }
+                        }
+                        catch { }
+                    };
                     proc.BeginOutputReadLine();
                     proc.BeginErrorReadLine();
                 }
-                if (_homeStatusDotLabel != null) _homeStatusDotLabel.Text = "Running Reloaded (PID " + (proc != null ? proc.Id.ToString() : "?") + ")";
-                Toast("SHADDER Reloaded launched \u2014 F11/Alt+Enter Fullscreen \u2022 F9 HUD \u2022 F10 Settings");
+                if (_homeStatusDotLabel != null) _homeStatusDotLabel.Text = "Running v9.0 (PID " + (proc != null ? proc.Id.ToString() : "?") + ")";
+                Toast("SHADDER v9.0 launched \u2014 F11/Alt+Enter Fullscreen \u2022 F9 HUD \u2022 F10 Settings");
             }
             catch (Exception ex)
             {

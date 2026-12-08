@@ -318,6 +318,18 @@ void cas_pixel(AU2 p) {
     if (any(p > last)) return;
     AF3 c;
     CasFilter(c.r, c.g, c.b, p, const0, const1, true);
+#if CAS_HDR
+    // Guard against post-filter negative/single-channel ringing on dark edges.
+    c = clamp(c, AF3(0.0, 0.0, 0.0), AF3(0.999, 0.999, 0.999));
+    AF3 src = CasLoad(ASU2(p));
+    AF1 srcL = dot(src, AF3(0.2126, 0.7152, 0.0722));
+    AF1 dstL = dot(c, AF3(0.2126, 0.7152, 0.0722));
+    if (srcL > 1e-5) {
+        // Scale original hue by sharpened luminance ratio to prevent neon green/red chroma shift.
+        AF1 ratio = clamp(dstL / srcL, 0.5, 2.0);
+        c = saturate(src * ratio);
+    }
+#endif
     output[p] = float4(cas_out(c), input.Load(int3(p, 0)).a);
 }
 [numthreads(64, 1, 1)]
@@ -507,6 +519,7 @@ impl Pass {
             }
         };
         crate::hostmem::committed(crate::hostmem::Pool::Sharpen, &heap, &made);
+        crate::residency::set_resource(device, &made, crate::residency::Priority::Critical);
         MADE.fetch_add(1, Relaxed);
         tracing::info!(
             size = format_args!("{}x{}", desc.Width, desc.Height),

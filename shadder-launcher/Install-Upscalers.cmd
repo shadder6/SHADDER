@@ -1,4 +1,4 @@
 @echo off
-title SHADDER v6.3 — Official NVIDIA DLSS & AMD FSR Installer
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0engine-v4\install-upscalers.ps1"
+title SHADDER v9.0 — Official NVIDIA DLSS, Streamline & AMD FSR Installer
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0install-upscalers.ps1"
 pause

@@ -29,6 +29,7 @@ mod pix;
 mod posfetch;
 mod made;
 mod heaps;
+mod residency;
 mod sparse;
 pub mod cardmem;
 mod hostmem;

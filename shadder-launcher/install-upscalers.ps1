@@ -1,10 +1,11 @@
-﻿# SHADDER v6.3 — Official Upscaler & Frame Generation Library Installer
-# Downloads SHA-256-verified NVIDIA DLSS, AMD FidelityFX FSR 3.1.6, and optional
-# NVIDIA Streamline directly from NVIDIA's and AMD's official GitHub repositories
-# into engine-v4\dlss, engine-v4\fsr, and engine-v4\streamline.
+﻿# SHADDER v9.0 — Official Upscaler & Frame Generation Library Installer
+# Downloads SHA-256-verified NVIDIA DLSS, AMD FidelityFX FSR 3.1.6, and
+# NVIDIA Streamline 2.14.16 directly from NVIDIA's and AMD's official GitHub
+# repositories into engine-v4\dlss, engine-v4\fsr, and engine-v4\streamline.
 
 $ErrorActionPreference = 'Stop'
-$bin = $PSScriptRoot
+$bin = Join-Path $PSScriptRoot 'engine-v4'
+if (-not (Test-Path -LiteralPath $bin)) { $bin = $PSScriptRoot }
 
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 $ProgressPreference = 'SilentlyContinue'
@@ -34,7 +35,7 @@ $sets = @(
     },
     @{
         name    = 'streamline'
-        what    = 'NVIDIA Streamline 2.14.16 (DLSS Frame Generation — RTX 40/50 Series only)'
+        what    = 'NVIDIA Streamline 2.14.16 (DLSS Frame Gen — RTX 40/50 native, OR RTX 20/30 with MFG Unlocker!)'
         from    = 'github.com/NVIDIA-RTX/Streamline'
         size    = '~276 MB download (10 MB kept)'
         archive = 'https://github.com/NVIDIA-RTX/Streamline/releases/download/v2.14.16/streamline-sdk-v2.14.16.zip'
@@ -51,7 +52,7 @@ $sets = @(
     }
 )
 
-Write-Host '=== SHADDER v6.3 — Official Upscaler & Frame Generation Installer ===' -ForegroundColor Cyan
+Write-Host '=== SHADDER v9.0 — Official Upscaler & Frame Generation Installer ===' -ForegroundColor Cyan
 
 foreach ($s in $sets) {
     $dir = Join-Path $bin $s.name

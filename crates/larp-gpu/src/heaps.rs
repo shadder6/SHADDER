@@ -230,6 +230,9 @@ fn take(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
         }
         return None;
     };
+    if kind == Kind::Card {
+        crate::residency::set_heap(device, &heap, crate::residency::Priority::Critical);
+    }
     crate::made::at("heap of placed buffers", size);
     crate::hostmem::heap_of_pieces(kind.place(), size);
     crate::host::name(&heap, || "a heap of placed buffers".into());
@@ -720,9 +723,9 @@ fn ahead_mode() -> u8 {
     static M: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
     *M.get_or_init(|| {
         let m = match std::env::var("LARP_HEAP_AHEAD").as_deref().map(str::trim) {
+            Ok("0") | Ok("off") | Ok("OFF") => 0,
             Ok("report") => 1,
-            Ok("1") => 2,
-            _ => 0,
+            _ => 2,
         };
         if m != 0 {
             let _ = ms_now(); // the clock of "after warm" starts here
@@ -945,6 +948,9 @@ fn ahead_make(kind: Kind) -> bool {
     let made = unsafe { host.device.CreateHeap(&desc, &mut heap) };
     make_span(kind, from);
     let Some(heap) = made.ok().and(heap) else { return false };
+    if kind == Kind::Card {
+        crate::residency::set_heap(&host.device, &heap, crate::residency::Priority::Critical);
+    }
     ahead_add(kind, A_AHEAD, 1);
     ahead_add(kind, A_AHEAD + 1, began.elapsed().as_nanos() as u64);
     crate::made::at("heap of placed buffers", size);

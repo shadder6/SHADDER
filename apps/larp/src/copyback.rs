@@ -250,6 +250,14 @@ extern "system" fn target_create(object: u64, format: u64, width: u64, height: u
     let object = object as usize;
     // SAFETY: the title's object and its texture, as the title reads them.
     unsafe {
+        let made = get::<usize>(object);
+        let texture = if made != 0 { get::<usize>(made + 8) } else { 0 };
+        if texture != 0 {
+            let resource = get::<usize>(texture + 0x20);
+            if resource != 0 {
+                MADE_TARGETS.lock().unwrap_or_else(|e| e.into_inner()).push(resource);
+            }
+        }
         if get::<u64>(object + 0x10) != 0 {
             return 0;
         }
@@ -257,9 +265,7 @@ extern "system" fn target_create(object: u64, format: u64, width: u64, height: u
             return 0;
         }
         let texture = get::<usize>(get::<usize>(object) + 8);
-        let resource = get::<usize>(texture + 0x20);
-        MADE_TARGETS.lock().unwrap_or_else(|e| e.into_inner()).push(resource);
-        put::<u64>(object + 0x10, buffer_of(resource, Case::WaterTarget));
+        put::<u64>(object + 0x10, buffer_of(get::<usize>(texture + 0x20), Case::WaterTarget));
     }
     0
 }
