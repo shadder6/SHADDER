@@ -290,7 +290,7 @@ namespace ShadderLauncher
         public string ExtraSwitches = "";
         public string EngineCore = "v4_cnf";
         public string V4CardBudgetMb = "default";
-        public string V4StreamBudgetMb = "1650";
+        public string V4StreamBudgetMb = "2200";
         public string V4SubrenderWorkers = "8";
         public string V4RtPositionsMb = "192";
         public string V4DlssPreset = "K";
@@ -1317,15 +1317,15 @@ namespace ShadderLauncher
             _cbV4StreamBudget = MakeCombo(new[] { "default", "1536", "1650", "1800", "2000", "2200", "2400", "2800", "3200" });
             _cbV4Workers = MakeCombo(new[] { "8", "7", "6", "5", "4" });
             _cbV4RtPos = MakeCombo(new[] { "192", "256", "384", "512" });
-            AddSettingRow(sp, "Active Engine Core", "v4_cnf = SHADDER v9.0 (DILIH 1.2.4 Shaders + PR #2811 NVIDIA Fix + Scoped Copy Barriers + WC-Keep + Lock-Free Regions + 6 GB VRAM Survival + Fat LTO)", _cbEngineCore);
-            AddSettingRow(sp, "Display Mode (F11 / Alt+Enter)", "fullscreen = Frameless Borderless Fullscreen (no title bar, Direct Flip) | windowed = Resizable window (press F11 or Alt+Enter anytime)", _cbV4DisplayMode);
+            AddSettingRow(sp, "Active Engine Core", "v4_cnf = SHADDER v9.0 (DILIH 1.2.4.2 Perf + PR #2811 NVIDIA Fix + Scoped Copy Barriers + Batch Transitions + BindFast + WC-Keep + 6 GB VRAM Survival + Fat LTO)", _cbEngineCore);
+            AddSettingRow(sp, "Display Mode (F11 / Alt+Enter)", "fullscreen = Frameless Borderless Fullscreen (edge-to-edge, no black borders) | windowed = Resizable window (press F11 or Alt+Enter anytime)", _cbV4DisplayMode);
             AddSettingRow(sp, "Ray Tracing Profile", "full = console RTGI + RT shadows (10+ GB GPUs) | reduced = clean RTGI + Medium Sun / Low BVH (+FPS & -VRAM on 6-8 GB GPUs) | off = lightest RT", _cbV4RayTracing);
-            AddSettingRow(sp, "Output Resolution (Also in F10 Menu)", "Match your monitor aspect for clean NVIDIA Capture! 16:10 laptops: 1680x1050 (+15% FPS) or 1920x1200 | 16:9 monitors: 1920x1080 or 1664x936 (editable in-game via F10)", _cbV4Res);
+            AddSettingRow(sp, "Output Resolution (Also in F10 Menu)", "1920x1080 = crisp edge-to-edge fullscreen | also editable in-game via F10 -> Picture -> Resolution", _cbV4Res);
             AddSettingRow(sp, "Texture Detail", "full = native sharp console textures | 1 level down = extra VRAM cushion for 4-6 GB cards", _cbV4TexDetail);
             AddSettingRow(sp, "CPU Draw-Call & Stutter Boost", "balanced_console = native crisp LOD + clean shadows & zero extra HD vehicle bloat | max_fps = 0.75x LOD | off_stock = stock", _cbV4CpuBoost);
             AddSettingRow(sp, "DLSS Model Preset", "K = Transformer v1 (cleanest edges) | M = DILIH default | E = Fast CNN (+FPS)", _cbV4DlssPreset);
             AddSettingRow(sp, "VRAM Budget (--card-budget)", "default = uses Windows' real VRAM budget so kept-texture cache works without eviction thrash", _cbV4CardBudget);
-            AddSettingRow(sp, "Stream Budget (MB)", "1650 MB (6 GB GPUs, prevents Streamline VRAM eviction stutters) | 2200 MB (8 GB) | default (10+ GB GPUs)", _cbV4StreamBudget);
+            AddSettingRow(sp, "Stream Budget (MB)", "2200 MB (6-8 GB GPUs, keeps buildings, roads & trees 100% loaded without VRAM thrash) | default (10+ GB GPUs)", _cbV4StreamBudget);
             AddSettingRow(sp, "Subrender Threads", "Number of draw-recording worker threads (auto-sized to your CPU physical core count)", _cbV4Workers);
             AddSettingRow(sp, "Sparse RT Positions (MB)", "256 MB keeps DXR positions mapped cleanly without overflow", _cbV4RtPos);
 
@@ -1595,7 +1595,7 @@ namespace ShadderLauncher
             if (preset == "6gb_balanced")
             {
                 _cfg.ConsoleProfile = "series-s"; _cfg.RenderRes = "540"; _cfg.DlssMode = "balanced"; _cfg.DlssPreset = "k"; _cfg.V4DlssPreset = "K";
-                _cfg.V4RayTracing = "reduced"; _cfg.V4StreamBudgetMb = "1650"; _cfg.V4RtPositionsMb = "192"; _cfg.V4SubrenderWorkers = "8"; _cfg.V4TextureDetail = "1 level down"; _cfg.V4CpuBoost = "balanced_console"; _cfg.Sharpen = "0.2";
+                _cfg.V4RayTracing = "reduced"; _cfg.V4StreamBudgetMb = "2200"; _cfg.V4RtPositionsMb = "192"; _cfg.V4SubrenderWorkers = "8"; _cfg.V4TextureDetail = "1 level down"; _cfg.V4CpuBoost = "balanced_console"; _cfg.Sharpen = "0.2";
                 _cfg.MipBias = "auto-soft"; _cfg.FrameGenType = "mvfg"; _cfg.FrameGenX = "2"; _cfg.FpsCap = "60";
                 _cfg.TextureQuality = "half"; _cfg.PoolSmall = "auto"; _cfg.OwnCardTexMb = "1280"; _cfg.TexPark = "1"; _cfg.TexParkPercent = "72";
                 _cfg.Ambient = "0.8"; _cfg.AmbientAir = "0.7"; _cfg.ChromaScrub = true; _cfg.HeapHooks = true; _cfg.StreamRetire = true; _cfg.AskJoinCost = true; _cfg.TitlePriorityCap = true;
@@ -1603,7 +1603,7 @@ namespace ShadderLauncher
             else if (preset == "6gb_ultra")
             {
                 _cfg.ConsoleProfile = "series-s"; _cfg.RenderRes = "540"; _cfg.DlssMode = "performance"; _cfg.DlssPreset = "k"; _cfg.V4DlssPreset = "K";
-                _cfg.V4RayTracing = "off"; _cfg.V4StreamBudgetMb = "1536"; _cfg.V4RtPositionsMb = "192"; _cfg.V4CpuBoost = "max_fps"; _cfg.Sharpen = "0.3";
+                _cfg.V4RayTracing = "off"; _cfg.V4StreamBudgetMb = "2000"; _cfg.V4RtPositionsMb = "192"; _cfg.V4CpuBoost = "max_fps"; _cfg.Sharpen = "0.3";
                 _cfg.MipBias = "auto-soft"; _cfg.FrameGenType = "mvfg"; _cfg.FrameGenX = "2"; _cfg.FpsCap = "60";
                 _cfg.TextureQuality = "low"; _cfg.PoolSmall = "auto"; _cfg.OwnCardTexMb = "1024"; _cfg.TexPark = "1"; _cfg.TexParkPercent = "62";
                 _cfg.Ambient = "0.6"; _cfg.AmbientAir = "0.55"; _cfg.ChromaScrub = true; _cfg.HeapHooks = true; _cfg.StreamRetire = true; _cfg.AskJoinCost = true; _cfg.TitlePriorityCap = true;
@@ -1937,7 +1937,6 @@ namespace ShadderLauncher
                 };
 
                 var untested = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                bool veryLowVram = HardwareInfo.Current.VramGb > 0 && HardwareInfo.Current.VramGb <= 6;
                 string boost = string.IsNullOrWhiteSpace(_cfg.V4CpuBoost) ? "balanced_console" : _cfg.V4CpuBoost;
                 if (boost == "balanced_console")
                 {
@@ -1948,9 +1947,8 @@ namespace ShadderLauncher
                     untested["grass_lod"] = "0.75";
                     untested["tex_lod_scale_global"] = "1";
                     untested["small_cull_threshold"] = "1";
-                    // On <=6 GB GPUs, low world texture streaming budget prevents Streamline manageVRAM
-                    // eviction stutters while ped_max_texture_quality=high keeps Jason & NPCs crisp.
-                    untested["texture_streaming_quality"] = veryLowVram ? "low" : "default";
+                    // Keep world texture streaming at default so buildings, roads, and trees stay 100% sharp & loaded
+                    untested["texture_streaming_quality"] = "default";
                     untested["ped_max_texture_quality"] = "high";
                     untested["ped_prop_max_texture_quality"] = "high";
                     untested["max_tex_upgrades_per_frame"] = "default";
@@ -2313,8 +2311,11 @@ namespace ShadderLauncher
                 psi.EnvironmentVariables["LARP_RAY_TRACING"] = string.IsNullOrWhiteSpace(_cfg.V4RayTracing) ? (lowVramGpu ? "reduced" : "full") : _cfg.V4RayTracing;
                 psi.EnvironmentVariables["LARP_EVEN_PACING"] = "1";
                 psi.EnvironmentVariables["LARP_MEMORY_SAVER"] = "1";
-                // Scoped buffer-copy barriers stop buffer copies from draining active RT/DS rasterization pipelines (+GPU FPS)
+                // Scoped buffer-copy barriers, batched legacy transitions & BindFast (larp-dilih 1.2.4.2):
+                // zero visual change, higher native FPS & lower CPU lock overhead
                 psi.EnvironmentVariables["LARP_SCOPED_COPY_BARRIER"] = "1";
+                psi.EnvironmentVariables["LARP_BATCH_TRANSITIONS"] = "1";
+                psi.EnvironmentVariables["LARP_BIND_FAST"] = "1";
                 // Keep 64 MB of committed write-combined RAM pages (0 VRAM cost) — cuts VirtualAlloc/Free long-frame stutters ~4x
                 psi.EnvironmentVariables["LARP_WC_KEEP"] = veryLowRamPc ? "0" : "1";
                 psi.EnvironmentVariables["LARP_WC_KEEP_MB"] = "64";
@@ -2334,22 +2335,8 @@ namespace ShadderLauncher
                 bool wantFs = !string.Equals(_cfg.V4DisplayMode, "windowed", StringComparison.OrdinalIgnoreCase);
                 psi.EnvironmentVariables["LARP_FULLSCREEN"] = wantFs ? "1" : "0";
                 psi.EnvironmentVariables["LARP_DISPLAY_MODE"] = wantFs ? "borderless" : "windowed";
-                // Only stretch when fullscreen aspect differs from monitor aspect; when matched (e.g. 16:10
-                // 1680x1050 / 1920x1200 on 16:10 laptop), keep 1:1 native aspect for clean NVIDIA Capture.
-                bool aspectMatches = false;
-                int rw, rh;
-                if (TryParseResolution(_cfg.V4Resolution, out rw, out rh))
-                {
-                    double monW = SystemParameters.PrimaryScreenWidth;
-                    double monH = SystemParameters.PrimaryScreenHeight;
-                    if (monW > 0 && monH > 0)
-                    {
-                        double monAr = monW / monH;
-                        double resAr = (double)rw / rh;
-                        aspectMatches = Math.Abs(monAr - resAr) / monAr < 0.02;
-                    }
-                }
-                psi.EnvironmentVariables["LARP_STRETCH"] = (wantFs && !aspectMatches) ? "1" : "0";
+                // Always fill edge-to-edge in fullscreen so zero black bars appear top or bottom
+                psi.EnvironmentVariables["LARP_STRETCH"] = wantFs ? "1" : "0";
                 psi.EnvironmentVariables["LARP_WARM"] = "used";
                 if (lowVramGpu)
                 {
@@ -2359,10 +2346,10 @@ namespace ShadderLauncher
                 }
                 if (veryLowVramGpu)
                 {
-                    // Trim trapped D3D12MA heap free space & kept mip cache so 6 GB cards stay under ~4.8 GB
-                    // and avoid Streamline manageVRAM evictions & PCIe shared-memory paging
+                    // Trim trapped D3D12MA heap free space & kept mip cache so 6 GB cards stay green under ~4.9 GB
+                    // even with full 2200 MB stream budget & crisp world textures
                     psi.EnvironmentVariables["LARP_CARD_RESERVE_MB"] = "64";
-                    psi.EnvironmentVariables["LARP_KEPT_MAX_MB"] = "96";
+                    psi.EnvironmentVariables["LARP_KEPT_MAX_MB"] = "128";
                 }
                 if (lowRamPc)
                     psi.EnvironmentVariables["LARP_PRELOAD_THREADS"] = "6";

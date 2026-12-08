@@ -232,7 +232,9 @@ pub(crate) const SPARES_TIGHT: usize = 2;
 /// target once a frame.
 pub(crate) fn spare_blocks(figures: Option<Figures>) -> usize {
     match figures {
-        Some(f) if f.used <= f.target() && f.budget >= LOW_VRAM_UNDER => SPARES_ROOM,
+        // Release empty texture heaps once usage crosses 85% of budget (larp-dilih 1.2.4.1/1.2.4.2)
+        // so heaps' free space stays low without starving streaming budgets.
+        Some(f) if f.used <= f.target().min(f.budget / 100 * 85) && f.budget >= LOW_VRAM_UNDER => SPARES_ROOM,
         _ => SPARES_TIGHT,
     }
 }
@@ -457,8 +459,9 @@ mod tests {
 
     #[test]
     fn heaps_are_kept_with_the_use_at_the_target() {
-        let target = figures(16 * GB, 0).unwrap().target();
-        assert_eq!(spare_blocks(figures(16 * GB, target)), SPARES_ROOM);
+        let cap = (16 * GB / 100 * 85).min(figures(16 * GB, 0).unwrap().target());
+        assert_eq!(spare_blocks(figures(16 * GB, cap)), SPARES_ROOM);
+        assert_eq!(spare_blocks(figures(16 * GB, cap + 1)), SPARES_TIGHT);
     }
 
     #[test]

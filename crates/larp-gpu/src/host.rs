@@ -2277,8 +2277,8 @@ fn enhanced_barriers(device: &ID3D12Device) -> windows::core::Result<()> {
         })
 }
 
-/// Places of a list's `held_lately`.
-const HELD_LATELY: usize = 8;
+/// Places of a list's `held_lately` (32 from larp-dilih 1.2.4.2 to cut list lock contention).
+const HELD_LATELY: usize = 32;
 
 /// A host command list, recorded from allocators of the threads that open
 /// it (`crate::allocators`).
@@ -13217,6 +13217,25 @@ pub(crate) fn shown_client_size() -> Option<[u32; 2]> {
     let w = (rc.right - rc.left).max(0) as u32;
     let h = (rc.bottom - rc.top).max(0) as u32;
     (w > 0 && h > 0).then_some([w, h])
+}
+
+/// Posts `WM_CLOSE` to the game window so the title suspends cleanly,
+/// flushes its pipeline cache, and exits (used by F10 Exit / Restart).
+pub fn request_close() -> bool {
+    let hwnd = HWND(SHOWN_IN.load(Ordering::Acquire) as *mut _);
+    if hwnd.0.is_null() {
+        return false;
+    }
+    // SAFETY: posting WM_CLOSE to our own top-level game window.
+    unsafe {
+        PostMessageW(
+            Some(hwnd),
+            windows::Win32::UI::WindowsAndMessaging::WM_CLOSE,
+            WPARAM(0),
+            LPARAM(0),
+        )
+        .is_ok()
+    }
 }
 
 /// The DPI of the monitor the picture's window is on, and the height of the

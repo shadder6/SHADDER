@@ -51,6 +51,8 @@ pub(super) struct Menu {
     /// While a value is being chosen: its index in the option's picks
     /// (0 the default).
     edit: Option<usize>,
+    /// Confirmation state for action rows (Restart / Exit): true while waiting for second A/Enter.
+    confirm_action: bool,
     /// What was held at the last poll.
     held: u32,
     /// The direction repeating and when it repeats next.
@@ -63,12 +65,71 @@ pub(super) struct Menu {
 
 const PAGES: [Page; 2] = [Page::Picture, Page::Untested];
 
-/// The options of page `page`, by index into the state's: not one given
-/// at the launch alone.
-fn on_page(s: &State, page: usize) -> Vec<usize> {
-    (0..s.opts.len())
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Item {
+    Opt(usize),
+    Restart,
+    Exit,
+}
+
+/// Items of page `page`: on Picture, inserts Restart game and Exit game
+/// right at slots 13-14 (visible immediately on F10 without scrolling).
+fn on_page(s: &State, page: usize) -> Vec<Item> {
+    let mut items: Vec<Item> = (0..s.opts.len())
         .filter(|&i| s.opts[i].def.page == PAGES[page] && !s.opts[i].def.at_launch())
-        .collect()
+        .map(Item::Opt)
+        .collect();
+    if PAGES[page] == Page::Picture {
+        let insert_at = items.len().min(VISIBLE.saturating_sub(2));
+        items.insert(insert_at, Item::Restart);
+        items.insert(insert_at + 1, Item::Exit);
+    }
+    items
+}
+
+/// Relaunches the current engine process with identical arguments/environment
+/// after this process exits cleanly, then posts WM_CLOSE to the game window.
+fn trigger_restart() {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const DETACHED_PROCESS: u32 = 0x0000_0008;
+    let pid = std::process::id();
+    if let Ok(exe) = std::env::current_exe() {
+        let cwd = std::env::current_dir().unwrap_or_else(|_| exe.parent().map(|p| p.to_path_buf()).unwrap_or_default());
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        let mut cmd = std::process::Command::new("powershell.exe");
+        cmd.arg("-NoProfile")
+            .arg("-WindowStyle")
+            .arg("Hidden")
+            .arg("-Command")
+            .arg(
+                "Wait-Process -Id ([int]$env:SHADDER_WAIT_PID) -ErrorAction SilentlyContinue; \
+                 Start-Sleep -Milliseconds 350; \
+                 $a = @(); \
+                 for ($i = 0; $i -lt [int]$env:SHADDER_ARGC; $i++) { $a += [Environment]::GetEnvironmentVariable('SHADDER_ARG_' + $i) }; \
+                 Start-Process -FilePath $env:SHADDER_RESTART_EXE -ArgumentList $a -WorkingDirectory $env:SHADDER_RESTART_CWD",
+            )
+            .env("SHADDER_WAIT_PID", pid.to_string())
+            .env("SHADDER_RESTART_EXE", &exe)
+            .env("SHADDER_RESTART_CWD", &cwd)
+            .env("SHADDER_ARGC", args.len().to_string())
+            .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS);
+        for (i, a) in args.iter().enumerate() {
+            cmd.env(format!("SHADDER_ARG_{i}"), a);
+        }
+        let _ = cmd.spawn();
+    }
+    println!("settings       menu: Restart game requested (clean close + relaunch)");
+    if !larp_gpu::request_close() {
+        std::process::exit(0);
+    }
+}
+
+fn trigger_exit() {
+    println!("settings       menu: Exit game requested (clean WM_CLOSE)");
+    if !larp_gpu::request_close() {
+        std::process::exit(0);
+    }
 }
 
 /// Where `pick` stands in an option's picks: the default first.
@@ -142,6 +203,7 @@ pub fn input(held: u32, anything: bool) -> bool {
 fn close(s: &mut State) {
     s.menu.open = false;
     s.menu.edit = None;
+    s.menu.confirm_action = false;
     s.menu.repeat = None;
     s.menu.note = None;
     s.menu.swallow = true;
@@ -152,9 +214,25 @@ fn act_on(s: &mut State, act: u32) {
     let page = s.menu.page;
     let list = on_page(s, page);
     let at = s.menu.cursor[page].min(list.len().saturating_sub(1));
-    let Some(&o) = list.get(at) else { return };
+    let Some(&item) = list.get(at) else { return };
     s.menu.note = None;
-    if let Some(e) = s.menu.edit {
+    if s.menu.confirm_action {
+        if act & CONFIRM != 0 {
+            s.menu.confirm_action = false;
+            close(s);
+            match item {
+                Item::Restart => trigger_restart(),
+                Item::Exit => trigger_exit(),
+                Item::Opt(_) => {}
+            }
+            return;
+        }
+        if act & (BACK | UP | DOWN | LEFT | RIGHT | PREV_PAGE | NEXT_PAGE) != 0 {
+            s.menu.confirm_action = false;
+        }
+        return;
+    }
+    if let (Some(e), Item::Opt(o)) = (s.menu.edit, item) {
         let n = s.opts[o].def.choices.len() + 1;
         if act & (UP | LEFT) != 0 {
             s.menu.edit = Some((e + n - 1) % n);
@@ -177,13 +255,18 @@ fn act_on(s: &mut State, act: u32) {
     } else if act & (RIGHT | NEXT_PAGE) != 0 {
         s.menu.page = (page + 1) % PAGES.len();
     } else if act & CONFIRM != 0 {
-        match s.opts[o].def.env.filter(|_| s.opts[o].env.is_some()) {
-            Some(var) => {
-                s.menu.note = Some(format!(
-                    "Fixed by {var} in the environment: not changed here."
-                ))
+        match item {
+            Item::Opt(o) => match s.opts[o].def.env.filter(|_| s.opts[o].env.is_some()) {
+                Some(var) => {
+                    s.menu.note = Some(format!(
+                        "Fixed by {var} in the environment: not changed here."
+                    ))
+                }
+                None => s.menu.edit = Some(index(s.opts[o].wanted)),
+            },
+            Item::Restart | Item::Exit => {
+                s.menu.confirm_action = true;
             }
-            None => s.menu.edit = Some(index(s.opts[o].wanted)),
         }
     } else if act & BACK != 0 {
         close(s);
@@ -286,7 +369,10 @@ fn show(s: &State) {
     let at = s.menu.cursor[page].min(list.len().saturating_sub(1));
     let top = s.menu.top[page];
     let mut rows = Vec::new();
-    let mut title = vec![span(1, "Settings", Tone::Heading)];
+    let mut title = vec![
+        span(1, "SHADDER v9.0", Tone::Rgb([255, 46, 147])),
+        span(15, "Settings", Tone::Heading),
+    ];
     let mut column = 46;
     for (i, name) in ["Picture", "Untested"].iter().enumerate() {
         let tone = if i == page { Tone::Value } else { Tone::Dim };
@@ -301,7 +387,7 @@ fn show(s: &State) {
     }
     rows.push(row(Band::Title, title));
     let about_page = match PAGES[page] {
-        Page::Picture => "Read in the title's code.",
+        Page::Picture => "SHADDER v9.0 — Picture settings, Restart & Exit.",
         Page::Untested => "Read by the title; their effect on this host is not known.",
     };
     rows.push(row(
@@ -313,34 +399,63 @@ fn show(s: &State) {
     ));
     rows.push(rule());
     for slot in 0..VISIBLE {
-        let Some(&o) = list.get(top + slot) else {
+        let Some(&item) = list.get(top + slot) else {
             rows.push(row(Band::Plain, Vec::new()));
             continue;
         };
-        let opt = &s.opts[o];
         let selected = top + slot == at;
         let label_tone = if selected { Tone::Heading } else { Tone::Text };
-        let mut spans = vec![span(LABEL_AT, opt.def.label, label_tone)];
-        match (&opt.env, s.menu.edit.filter(|_| selected)) {
-            (Some((text, _)), _) => {
-                spans.push(span(VALUE_AT, text.clone(), Tone::Fixed));
-                spans.push(span(WHEN_AT, "environment", Tone::Fixed));
+        let spans = match item {
+            Item::Opt(o) => {
+                let opt = &s.opts[o];
+                let mut spans = vec![span(LABEL_AT, opt.def.label, label_tone)];
+                match (&opt.env, s.menu.edit.filter(|_| selected)) {
+                    (Some((text, _)), _) => {
+                        spans.push(span(VALUE_AT, text.clone(), Tone::Fixed));
+                        spans.push(span(WHEN_AT, "environment", Tone::Fixed));
+                    }
+                    (None, Some(e)) => {
+                        spans.push(span(
+                            VALUE_AT,
+                            format!("< {} >", opt.text(pick(e))),
+                            Tone::Value,
+                        ));
+                        let (w, t) = when_text(opt.when(s.live));
+                        spans.push(span(WHEN_AT, w, t));
+                    }
+                    (None, None) => {
+                        spans.push(span(VALUE_AT, opt.text(opt.wanted), Tone::Value));
+                        let (w, t) = when_text(opt.when(s.live));
+                        spans.push(span(WHEN_AT, w, t));
+                    }
+                }
+                spans
             }
-            (None, Some(e)) => {
-                spans.push(span(
-                    VALUE_AT,
-                    format!("< {} >", opt.text(pick(e))),
-                    Tone::Value,
-                ));
-                let (w, t) = when_text(opt.when(s.live));
-                spans.push(span(WHEN_AT, w, t));
+            Item::Restart => {
+                let val = if selected && s.menu.confirm_action {
+                    "< Confirm restart >"
+                } else {
+                    "relaunch now"
+                };
+                vec![
+                    span(LABEL_AT, "Restart game", if selected { Tone::Heading } else { Tone::Later }),
+                    span(VALUE_AT, val, if selected && s.menu.confirm_action { Tone::Fixed } else { Tone::Later }),
+                    span(WHEN_AT, "action", Tone::Later),
+                ]
             }
-            (None, None) => {
-                spans.push(span(VALUE_AT, opt.text(opt.wanted), Tone::Value));
-                let (w, t) = when_text(opt.when(s.live));
-                spans.push(span(WHEN_AT, w, t));
+            Item::Exit => {
+                let val = if selected && s.menu.confirm_action {
+                    "< Confirm exit >"
+                } else {
+                    "close to desktop"
+                };
+                vec![
+                    span(LABEL_AT, "Exit game", if selected { Tone::Heading } else { Tone::Rgb([255, 110, 140]) }),
+                    span(VALUE_AT, val, if selected && s.menu.confirm_action { Tone::Fixed } else { Tone::Rgb([255, 110, 140]) }),
+                    span(WHEN_AT, "action", Tone::Rgb([255, 110, 140])),
+                ]
             }
-        }
+        };
         rows.push(row(
             if selected {
                 Band::Selected
@@ -351,34 +466,61 @@ fn show(s: &State) {
         ));
     }
     rows.push(rule());
-    let selected = list.get(at).map(|&o| &s.opts[o]);
-    let mut about = selected.map_or_else(Vec::new, |o| wrap(o.def.about, (COLUMNS - 2) as usize));
+    let selected_item = list.get(at).copied();
+    let about_text = match selected_item {
+        Some(Item::Opt(o)) => s.opts[o].def.about,
+        Some(Item::Restart) => "Saves settings, cleanly closes the game (flushing pipeline cache), and relaunches SHADDER v9.0 with your new settings (such as Resolution).",
+        Some(Item::Exit) => "Cleanly suspends and closes GTA VI to the desktop, saving your pipeline cache and settings.",
+        None => "",
+    };
+    let mut about = wrap(about_text, (COLUMNS - 2) as usize);
     about.resize(ABOUT_ROWS, String::new());
     for line in about.into_iter().take(ABOUT_ROWS) {
         rows.push(row(Band::Plain, vec![span(1, line, Tone::Text)]));
     }
-    let (effect, effect_tone, state_line) = match selected {
-        Some(o) => match (&o.env, o.def.env) {
-            (Some((text, _)), Some(var)) => (
-                format!("Fixed by {var}={text} in the environment; the file's value is not used."),
-                Tone::Fixed,
-                String::new(),
-            ),
-            _ => {
-                let when = o.when(s.live);
-                let tone = if matches!(when, When::Now | When::Reset) {
-                    Tone::Now
-                } else {
-                    Tone::Later
-                };
-                let running = if o.wanted != o.running && !matches!(when, When::Now | When::Reset) {
-                    format!("This run: {}.", o.text(o.running))
-                } else {
-                    super::ours_status(o.def.target)
-                };
-                (file::when(when), tone, running)
+    let (effect, effect_tone, state_line) = match selected_item {
+        Some(Item::Opt(o)) => {
+            let o = &s.opts[o];
+            match (&o.env, o.def.env) {
+                (Some((text, _)), Some(var)) => (
+                    format!("Fixed by {var}={text} in the environment; the file's value is not used."),
+                    Tone::Fixed,
+                    String::new(),
+                ),
+                _ => {
+                    let when = o.when(s.live);
+                    let tone = if matches!(when, When::Now | When::Reset) {
+                        Tone::Now
+                    } else {
+                        Tone::Later
+                    };
+                    let running = if o.wanted != o.running && !matches!(when, When::Now | When::Reset) {
+                        format!("This run: {}.", o.text(o.running))
+                    } else {
+                        super::ours_status(o.def.target)
+                    };
+                    (file::when(when), tone, running)
+                }
             }
-        },
+        }
+        Some(Item::Restart) => (
+            if s.menu.confirm_action {
+                "Press A/Enter again to restart now, or B/Esc to cancel.".to_owned()
+            } else {
+                "Press A/Enter to restart the game cleanly.".to_owned()
+            },
+            Tone::Later,
+            String::new(),
+        ),
+        Some(Item::Exit) => (
+            if s.menu.confirm_action {
+                "Press A/Enter again to exit to desktop, or B/Esc to cancel.".to_owned()
+            } else {
+                "Press A/Enter to exit the game cleanly.".to_owned()
+            },
+            Tone::Later,
+            String::new(),
+        ),
         None => (String::new(), Tone::Dim, String::new()),
     };
     let mut effect = wrap(&effect, (COLUMNS - 2) as usize);
@@ -388,7 +530,7 @@ fn show(s: &State) {
     }
     let line = s.menu.note.clone().unwrap_or(state_line);
     rows.push(row(Band::Plain, vec![span(1, line, Tone::Later)]));
-    if s.manager.is_none() && selected.is_some_and(|o| o.def.target.in_block()) {
+    if s.manager.is_none() && matches!(selected_item, Some(Item::Opt(o)) if s.opts[o].def.target.in_block()) {
         let last = rows.len() - 1;
         rows[last] = row(
             Band::Plain,
@@ -400,7 +542,9 @@ fn show(s: &State) {
         );
     }
     rows.push(rule());
-    let hints = if s.menu.edit.is_some() {
+    let hints = if s.menu.confirm_action {
+        "A/Enter confirm action   B/Esc cancel"
+    } else if s.menu.edit.is_some() {
         "Left/Right choose   A/Enter set   B/Esc cancel"
     } else {
         "Up/Down move   Left/Right page   A/Enter change   B/Esc close   F10 hide"
