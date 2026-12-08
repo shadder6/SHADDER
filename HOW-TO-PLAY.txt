@@ -43,14 +43,14 @@ IMPORTANT:
     2. Pick your hardware preset:
          - 6 GB Laptop (RTX 3060 / 4050) [Recommended Default]:
              Console: series-s | Resolution: 1920x1080 | Upscaler: DLSS Balanced
-             DLSS Preset: M | Texture Detail: Full (High Ped/Building Textures)
-             Stream Budget: 2400 MB | Subrender Workers: 8
+             DLSS Preset: K | World Textures: 1 level down + High Ped/Char Textures
+             Stream Budget: 2200 MB | Card Copy Slabs: 288 MB | Subrender Workers: 8
              Frame Gen: DLSS + MFG-Unlocker (RTX 20/30) or MVFG 2x (zero car trail)
-             Sharpening: Post-Tonemap SDR LumaSharpen (0.45, zero neon night outlines)
+             Sharpening: Hue-Locked CAS (0.2) + Upgraded ChromaScrub (zero night/water outlines)
          - 8 GB GPU (RTX 3070 / 4060 / RX 7600):
              Console: series-s | Resolution: 1920x1080 | Upscaler: DLSS Balanced
-             Stream Budget: 2800 MB | Frame Gen: MVFG 2x (or DLSS-G)
-             Sharpening: Post-Tonemap SDR LumaSharpen (0.45)
+             Stream Budget: 2600 MB | Frame Gen: MVFG 2x (or DLSS-G)
+             Sharpening: Hue-Locked CAS (0.2) + Upgraded ChromaScrub
          - 12 GB+ GPU (RTX 4070+ / 50 Series):
              Console: series-x | Resolution: 1440p or 4K | Upscaler: DLSS Quality
              Frame Gen: DLSS-G or MVFG 2x | Stream Budget: default
@@ -75,11 +75,12 @@ IMPORTANT:
 -------------------------------------------------------------------------------
   DO NOT PANIC OR CLOSE THE GAME ON FIRST LAUNCH!
 
-  - SHADDER v9.0 fuses `larp-dilih 1.2.4`'s clean shader translator + 154
-    updated replacement shaders, WDDM tiered VRAM residency priorities,
-    lock-free `regions.rs`, and PR #2811's NVIDIA stale user-data fix
-    (`USER_ZERO`, eliminating black and flickering objects on RTX 20/30/40/50
-    GPUs), creating its own clean cache directory inside `cache-v4\pipelines\`.
+  - SHADDER v9.0 fuses `larp-dilih 1.2.4` + `larpcity v1.2.4` shadow/water fixes
+    (all 155 updated replacement shaders + 7 tiled-shadow `Rule::LanePairs`
+    fixes eliminating 16x16 staircase/dispersed shadows), lock-free `regions.rs`,
+    upload-only heap-ahead on 6–8 GB GPUs, 288 MB card copy slabs, and PR #2811's
+    NVIDIA stale user-data fix (`USER_ZERO`, eliminating black and flickering
+    objects on RTX 20/30/40/50 GPUs).
   - When the game opens for the first time, you will see a dark screen with a
     pipeline progress bar at the top and `ACCOUNT PICKER (Y) / PLAYER (A)` at
     the bottom right. Input is intentionally held while core shaders warm up.
@@ -125,9 +126,10 @@ IMPORTANT:
 6. QUICK TROUBLESHOOTING
 -------------------------------------------------------------------------------
   - Red VRAM bar / stutters on 6 GB GPU:
-      In Shadder.exe, keep `Stream Budget = 2400` (or `2000` for max headroom),
-      `Sparse RT Positions = 192`, `Console = series-s`, `DLSS = balanced`
-      (or `performance`), and `Frame Gen = dlss` (with MFG-Unlocker) or `mvfg 2x`.
+      In Shadder.exe, keep `Texture Detail = 1 level down`, `Stream Budget = 2200`
+      (or `2000` for max headroom), `Sparse RT Positions = 192`, `Console = series-s`,
+      `DLSS = balanced` (`Preset K`), and `Frame Gen = dlss` (with MFG-Unlocker)
+      or `mvfg 2x`.
   - Audio crackling or pops:
       SHADDER v9.0 raises the XMA/WASAPI audio cushion (`160/120/80 ms`) and
       uses `AboveNormal` priority so Windows audio threads are never starved.

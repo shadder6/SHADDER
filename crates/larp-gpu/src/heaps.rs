@@ -654,7 +654,7 @@ fn line(kind: Kind) -> u64 {
 /// Empty heaps a kind keeps: two if it grew twice in [`GREW_TWICE_MS`] or
 /// its line is past one heap, else one; clamped on `Kind::Card` when low-VRAM or over target.
 fn spares(kind: usize) -> usize {
-    if kind == Kind::Card as usize && crate::cardmem::over_target() {
+    if kind == Kind::Card as usize && (crate::cardmem::low_vram() || crate::cardmem::over_target()) {
         return 0;
     }
     let [a, b] = GREW.lock().unwrap_or_else(|e| e.into_inner())[kind];
@@ -725,8 +725,7 @@ fn ahead_mode() -> u8 {
         let m = match std::env::var("LARP_HEAP_AHEAD").as_deref().map(str::trim) {
             Ok("0") | Ok("off") | Ok("OFF") => 0,
             Ok("report") => 1,
-            Ok("1") | Ok("on") | Ok("ON") => 2,
-            _ => if crate::cardmem::low_vram() { 0 } else { 2 },
+            Ok("1") | Ok("on") | Ok("ON") | _ => 2,
         };
         if m != 0 {
             let _ = ms_now(); // the clock of "after warm" starts here
@@ -923,7 +922,7 @@ fn ahead_make(kind: Kind) -> bool {
         }
     }
     let size = heap_size();
-    if kind == Kind::Card && !crate::cardmem::may_grow(size) {
+    if kind == Kind::Card && (crate::cardmem::low_vram() || !crate::cardmem::may_grow(size)) {
         ahead_add(kind, A_REFUSED, 1);
         return false;
     }

@@ -333,7 +333,7 @@ impl OwnedFast {
         };
         // Pairs with the writer's fence: the loads above cannot move past the re-check.
         fence(Acquire);
-        (self.seq.load(Relaxed) == s1).then_some(snap)
+        (self.seq.load(Acquire) == s1).then_some(snap)
     }
 }
 /// Whether [`OWNED`] holds any range (asked first by [`owned`] and

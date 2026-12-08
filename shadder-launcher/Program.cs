@@ -217,37 +217,40 @@ namespace ShadderLauncher
                 Preset = "6gb_balanced";
                 ConsoleProfile = "series-s";
                 DlssMode = "balanced";
-                V4DlssPreset = "M";
+                V4DlssPreset = "K";
                 V4RayTracing = "reduced";
-                V4StreamBudgetMb = "2400";
+                V4StreamBudgetMb = "2200";
                 V4RtPositionsMb = "192";
+                V4TextureDetail = "1 level down";
                 FrameGenType = "mvfg";
-                Sharpen = "0.0";
+                Sharpen = "0.2";
             }
             else if (hw.VramGb > 6 && hw.VramGb <= 8)
             {
                 Preset = "6gb_balanced";
                 ConsoleProfile = "series-s";
                 DlssMode = "balanced";
-                V4DlssPreset = "M";
+                V4DlssPreset = "K";
                 V4RayTracing = "reduced";
                 V4StreamBudgetMb = "2600";
                 V4RtPositionsMb = "256";
+                V4TextureDetail = "1 level down";
                 FrameGenType = "mvfg";
-                Sharpen = "0.0";
+                Sharpen = "0.2";
             }
             else if (hw.VramGb > 8)
             {
                 Preset = "quality";
                 ConsoleProfile = "series-x";
                 DlssMode = "quality";
-                V4DlssPreset = "M";
+                V4DlssPreset = "K";
                 V4RayTracing = "full";
                 V4StreamBudgetMb = "default";
                 V4RtPositionsMb = "512";
+                V4TextureDetail = "full";
                 V4CpuBoost = "off_stock";
                 FrameGenType = "mvfg";
-                Sharpen = "0.0";
+                Sharpen = "0.2";
             }
         }
 
@@ -260,7 +263,7 @@ namespace ShadderLauncher
         public string FrameGenType = "mvfg";
         public string FrameGenX = "2";
         public string FpsCap = "60";
-        public string Sharpen = "0.0";
+        public string Sharpen = "0.2";
         public bool ShowHudPanel = true;
         public bool ShowFpsLine = true;
 
@@ -287,12 +290,12 @@ namespace ShadderLauncher
         public string ExtraSwitches = "";
         public string EngineCore = "v4_cnf";
         public string V4CardBudgetMb = "default";
-        public string V4StreamBudgetMb = "2400";
+        public string V4StreamBudgetMb = "2200";
         public string V4SubrenderWorkers = "8";
         public string V4RtPositionsMb = "192";
-        public string V4DlssPreset = "M";
+        public string V4DlssPreset = "K";
         public string V4Resolution = "1920x1080";
-        public string V4TextureDetail = "full";
+        public string V4TextureDetail = "1 level down";
         public string V4CpuBoost = "balanced_console";
         public string V4DisplayMode = "fullscreen";
         public string V4RayTracing = "reduced";
@@ -1589,8 +1592,8 @@ namespace ShadderLauncher
             _cfg.Preset = preset;
             if (preset == "6gb_balanced")
             {
-                _cfg.ConsoleProfile = "series-s"; _cfg.RenderRes = "540"; _cfg.DlssMode = "balanced"; _cfg.DlssPreset = "m"; _cfg.V4DlssPreset = "M";
-                _cfg.V4RayTracing = "reduced"; _cfg.V4StreamBudgetMb = "2400"; _cfg.V4RtPositionsMb = "192"; _cfg.V4SubrenderWorkers = "8"; _cfg.V4TextureDetail = "full"; _cfg.V4CpuBoost = "balanced_console"; _cfg.Sharpen = "0.0";
+                _cfg.ConsoleProfile = "series-s"; _cfg.RenderRes = "540"; _cfg.DlssMode = "balanced"; _cfg.DlssPreset = "k"; _cfg.V4DlssPreset = "K";
+                _cfg.V4RayTracing = "reduced"; _cfg.V4StreamBudgetMb = "2200"; _cfg.V4RtPositionsMb = "192"; _cfg.V4SubrenderWorkers = "8"; _cfg.V4TextureDetail = "1 level down"; _cfg.V4CpuBoost = "balanced_console"; _cfg.Sharpen = "0.2";
                 _cfg.MipBias = "auto-soft"; _cfg.FrameGenType = "mvfg"; _cfg.FrameGenX = "2"; _cfg.FpsCap = "60";
                 _cfg.TextureQuality = "half"; _cfg.PoolSmall = "auto"; _cfg.OwnCardTexMb = "1280"; _cfg.TexPark = "1"; _cfg.TexParkPercent = "72";
                 _cfg.Ambient = "0.8"; _cfg.AmbientAir = "0.7"; _cfg.ChromaScrub = true; _cfg.HeapHooks = true; _cfg.StreamRetire = true; _cfg.AskJoinCost = true; _cfg.TitlePriorityCap = true;
@@ -1897,17 +1900,17 @@ namespace ShadderLauncher
                     untested["grass_lod"] = "0.75";
                     untested["tex_lod_scale_global"] = "1";
                     untested["small_cull_threshold"] = "1";
-                    untested["texture_streaming_quality"] = "high";
+                    untested["texture_streaming_quality"] = "default";
                     untested["ped_max_texture_quality"] = "high";
                     untested["ped_prop_max_texture_quality"] = "high";
                     untested["max_tex_upgrades_per_frame"] = "default";
-                    untested["shadow_soft_shadows"] = "low";
+                    untested["shadow_soft_shadows"] = "default";
                     untested["shadow_grass_shadows"] = "low";
                     untested["shadow_particle_shadows"] = "off";
                     untested["vehicle_hd_count"] = "default";
                     untested["tree_tessellation_enabled"] = "off";
                     untested["water_tessellation_quality"] = "low";
-                    untested["hair_gpu_memory_budget"] = "default";
+                    untested["hair_gpu_memory_budget"] = "low";
                     untested["map_msaa"] = "off";
                     untested["ssro_sample_count"] = "default";
                 }
@@ -1937,6 +1940,7 @@ namespace ShadderLauncher
                     string[] resetKeys = new[] {
                         "bvh_quality", "rt_lod_light_shadows", "rt_dynamic_shadows", "lod_scale",
                         "grass_lod", "tex_lod_scale_global", "small_cull_threshold", "texture_streaming_quality",
+                        "ped_max_texture_quality", "ped_prop_max_texture_quality",
                         "max_tex_upgrades_per_frame", "shadow_soft_shadows",
                         "shadow_grass_shadows", "shadow_particle_shadows", "vehicle_hd_count",
                         "tree_tessellation_enabled", "water_tessellation_quality", "hair_gpu_memory_budget",
@@ -2249,25 +2253,27 @@ namespace ShadderLauncher
                     psi.EnvironmentVariables["LARP_D3D12_ADAPTER"] = "NVIDIA";
                 psi.EnvironmentVariables["LARP_DLSS_PATH"] = System.IO.Path.Combine(v4Dir, "dlss");
                 psi.EnvironmentVariables["LARP_FSR_PATH"] = System.IO.Path.Combine(v4Dir, "fsr");
-                psi.EnvironmentVariables["LARP_DLSS_PRESET"] = string.IsNullOrWhiteSpace(_cfg.V4DlssPreset) ? "M" : _cfg.V4DlssPreset;
-                // Keep pre-tonemap HDR upscaler sharpening OFF (avoids blue/red/green neon edges at night)
-                // and use clean post-tonemap SDR LumaSharpen after PS_Composite for crisp detail with zero halos.
-                psi.EnvironmentVariables["LARP_SHARPEN_MODE"] = "nis";
-                psi.EnvironmentVariables["LARP_LUMASHARPEN"] = "0.45";
-                psi.EnvironmentVariables["LARP_LUMASHARPEN_CLAMP"] = "0.035";
+                psi.EnvironmentVariables["LARP_DLSS_PRESET"] = string.IsNullOrWhiteSpace(_cfg.V4DlssPreset) ? "K" : _cfg.V4DlssPreset;
+                // Run CAS in linear HDR so upgraded ChromaScrub + dark single-channel fringe guard + hue-locked
+                // luminance sharpening eliminates DLSS red/green night & water outlines with zero NIS blue shift.
+                psi.EnvironmentVariables["LARP_SHARPEN_MODE"] = "cas";
+                psi.EnvironmentVariables["LARP_LUMASHARPEN"] = "0";
                 psi.EnvironmentVariables["LARP_RAY_TRACING"] = string.IsNullOrWhiteSpace(_cfg.V4RayTracing) ? (lowVramGpu ? "reduced" : "full") : _cfg.V4RayTracing;
                 psi.EnvironmentVariables["LARP_EVEN_PACING"] = "1";
                 psi.EnvironmentVariables["LARP_MEMORY_SAVER"] = "1";
-                psi.EnvironmentVariables["LARP_HEAP_AHEAD"] = lowVramGpu ? "0" : "1";
-                psi.EnvironmentVariables["LARP_RESIDENCY_PRIORITY"] = "1";
-                psi.EnvironmentVariables["LARP_WATER_CLEAR"] = "1";
+                // Heap-ahead ON (heaps.rs keeps system-RAM Upload heaps pre-stocked & throttles Card heaps on <=8 GB GPUs)
+                psi.EnvironmentVariables["LARP_HEAP_AHEAD"] = "1";
+                // Keep WDDM residency priorities OFF on <=8 GB GPUs so we never fight NVIDIA Streamline DLSS-FG buffers
+                psi.EnvironmentVariables["LARP_RESIDENCY_PRIORITY"] = lowVramGpu ? "0" : "1";
+                psi.EnvironmentVariables["LARP_WATER_CLEAR"] = "0";
                 // Deep XMA + WASAPI audio cushion eliminates crackling & ring underruns during heavy streaming
                 psi.EnvironmentVariables["LARP_AUDIO_BUFFER_MS"] = "160";
                 psi.EnvironmentVariables["LARP_XMA_HOLD_MS"] = "120";
                 psi.EnvironmentVariables["LARP_AUDIO_DEVICE_MS"] = "80";
                 psi.EnvironmentVariables["LARP_SUBRENDER_WORKERS"] = _cfg.V4SubrenderWorkers;
                 psi.EnvironmentVariables["LARP_RT_POSITIONS_MB"] = _cfg.V4RtPositionsMb;
-                psi.EnvironmentVariables["LARP_RT_FAST_TRACE"] = "1";
+                // PREFER_FAST_BUILD on <=8 GB GPUs keeps RT BVH VRAM ~150 MB smaller
+                psi.EnvironmentVariables["LARP_RT_FAST_TRACE"] = lowVramGpu ? "0" : "1";
                 bool wantFs = !string.Equals(_cfg.V4DisplayMode, "windowed", StringComparison.OrdinalIgnoreCase);
                 psi.EnvironmentVariables["LARP_FULLSCREEN"] = wantFs ? "1" : "0";
                 psi.EnvironmentVariables["LARP_DISPLAY_MODE"] = wantFs ? "borderless" : "windowed";
@@ -2276,7 +2282,8 @@ namespace ShadderLauncher
                 if (lowVramGpu)
                 {
                     psi.EnvironmentVariables["LARP_LOW_VRAM"] = "1";
-                    psi.EnvironmentVariables["LARP_COPY_SLABS_CARD_MB"] = "192";
+                    // Cover the title's ~256-262 MB 64K card buffer working set so zero frame-thread committed stalls occur
+                    psi.EnvironmentVariables["LARP_COPY_SLABS_CARD_MB"] = "288";
                 }
                 if (lowVramGpu || lowRamPc)
                     psi.EnvironmentVariables["LARP_WC_KEEP"] = "0";
