@@ -225,18 +225,22 @@ float4 ps(float4 position : SV_Position) : SV_Target {
         float mn = min(rgb.r, min(rgb.g, rgb.b));
         float luma = dot(rgb, LUMA);
         float sat = (mx > 0.005) ? ((mx - mn) / mx) : 0.0;
-        if (mx > 0.02 && mx < 0.78 && luma < 0.50 && sat > 0.22) {
-            float3 n0 = rgb_at(p + int2(-4, 0));
-            float3 n1 = rgb_at(p + int2(4, 0));
-            float3 n2 = rgb_at(p + int2(0, -4));
-            float3 n3 = rgb_at(p + int2(0, 4));
-            float l0 = dot(n0, LUMA);
-            float l1 = dot(n1, LUMA);
-            float l2 = dot(n2, LUMA);
-            float l3 = dot(n3, LUMA);
-            float minNLuma = min(min(l0, l1), min(l2, l3));
-            float avgNLuma = 0.25 * (l0 + l1 + l2 + l3);
-            float3 avgN = 0.25 * (n0 + n1 + n2 + n3);
+        // Raised luma/mx gate (0.42 / 0.78) so bright neon fringes on dark silhouettes are caught
+        // while sunlit surfaces, warm skin, dock lights, and daylight sky are untouched.
+        if (mx > 0.025 && mx < 0.78 && luma < 0.42 && sat > 0.24) {
+            float3 n0 = rgb_at(p + int2(-2, 0));
+            float3 n1 = rgb_at(p + int2(2, 0));
+            float3 n2 = rgb_at(p + int2(0, -2));
+            float3 n3 = rgb_at(p + int2(0, 2));
+            float3 n4 = rgb_at(p + int2(-5, 0));
+            float3 n5 = rgb_at(p + int2(5, 0));
+            float3 n6 = rgb_at(p + int2(0, -5));
+            float3 n7 = rgb_at(p + int2(0, 5));
+            float l0 = dot(n0, LUMA); float l1 = dot(n1, LUMA); float l2 = dot(n2, LUMA); float l3 = dot(n3, LUMA);
+            float l4 = dot(n4, LUMA); float l5 = dot(n5, LUMA); float l6 = dot(n6, LUMA); float l7 = dot(n7, LUMA);
+            float minNLuma = min(min(min(l0, l1), min(l2, l3)), min(min(l4, l5), min(l6, l7)));
+            float avgNLuma = 0.125 * (l0 + l1 + l2 + l3 + l4 + l5 + l6 + l7);
+            float3 avgN = 0.125 * (n0 + n1 + n2 + n3 + n4 + n5 + n6 + n7);
             float amx = max(avgN.r, max(avgN.g, avgN.b));
             float amn = min(avgN.r, min(avgN.g, avgN.b));
             float asat = (amx > 0.005) ? ((amx - amn) / amx) : 0.0;
@@ -244,34 +248,45 @@ float4 ps(float4 position : SV_Position) : SV_Target {
             float s1 = (max(n1.r, max(n1.g, n1.b)) > 0.005) ? ((max(n1.r, max(n1.g, n1.b)) - min(n1.r, min(n1.g, n1.b))) / max(n1.r, max(n1.g, n1.b))) : 0.0;
             float s2 = (max(n2.r, max(n2.g, n2.b)) > 0.005) ? ((max(n2.r, max(n2.g, n2.b)) - min(n2.r, min(n2.g, n2.b))) / max(n2.r, max(n2.g, n2.b))) : 0.0;
             float s3 = (max(n3.r, max(n3.g, n3.b)) > 0.005) ? ((max(n3.r, max(n3.g, n3.b)) - min(n3.r, min(n3.g, n3.b))) / max(n3.r, max(n3.g, n3.b))) : 0.0;
-            float minNSat = min(min(s0, s1), min(s2, s3));
+            float s4 = (max(n4.r, max(n4.g, n4.b)) > 0.005) ? ((max(n4.r, max(n4.g, n4.b)) - min(n4.r, min(n4.g, n4.b))) / max(n4.r, max(n4.g, n4.b))) : 0.0;
+            float s5 = (max(n5.r, max(n5.g, n5.b)) > 0.005) ? ((max(n5.r, max(n5.g, n5.b)) - min(n5.r, min(n5.g, n5.b))) / max(n5.r, max(n5.g, n5.b))) : 0.0;
+            float s6 = (max(n6.r, max(n6.g, n6.b)) > 0.005) ? ((max(n6.r, max(n6.g, n6.b)) - min(n6.r, min(n6.g, n6.b))) / max(n6.r, max(n6.g, n6.b))) : 0.0;
+            float s7 = (max(n7.r, max(n7.g, n7.b)) > 0.005) ? ((max(n7.r, max(n7.g, n7.b)) - min(n7.r, min(n7.g, n7.b))) / max(n7.r, max(n7.g, n7.b))) : 0.0;
+            float minNSat = min(min(min(s0, s1), min(s2, s3)), min(min(s4, s5), min(s6, s7)));
 
-            // Strict dark-night-context gate: requires dark neighbors (minNLuma < 0.16 & avgNLuma < 0.26)
-            // so sunlit daytime scenes, warm dock/street lights & skin are 100% untouched.
-            float darkCtx = (1.0 - smoothstep(0.06, 0.16, minNLuma)) * (1.0 - smoothstep(0.14, 0.26, avgNLuma));
-            float edgeIso = max(smoothstep(0.05, 0.16, sat - asat), 1.0 - smoothstep(0.25, 0.45, minNSat));
+            // Strict dark-night-context gate: requires dark neighbors (minNLuma < 0.16 & avgNLuma < 0.24)
+            // so sunlit daytime leaves/shadows stay 100% rich and untouched.
+            float darkCtx = (1.0 - smoothstep(0.06, 0.16, minNLuma)) * (1.0 - smoothstep(0.14, 0.24, avgNLuma));
+            float edgeIso = max(smoothstep(0.05, 0.16, sat - asat), 1.0 - smoothstep(0.24, 0.42, minNSat));
             float ctx = darkCtx * max(edgeIso, 1.0 - smoothstep(0.04, 0.12, avgNLuma));
             float wScrub = 0.0;
 
             if (ctx > 0.02) {
-                // 1) Neon GREEN outline
+                // 1) Neon GREEN outline (G is max)
                 float gExc = rgb.g - max(rgb.r, rgb.b);
-                if (gExc > 0.008 && mx < 0.75) {
-                    float gW = smoothstep(0.008, 0.035, gExc) * smoothstep(0.22, 0.42, sat) * (1.0 - smoothstep(0.55, 0.75, mx));
+                if (gExc > 0.010 && mx < 0.75) {
+                    float gW = smoothstep(0.010, 0.036, gExc) * smoothstep(0.26, 0.45, sat) * (1.0 - smoothstep(0.55, 0.75, mx));
                     wScrub = max(wScrub, gW * ctx);
                 }
-                // 2) Neon RED/MAGENTA outline (protects warm wood/skin/lights where G >= 0.62*R)
+                // 2) Neon RED/CRIMSON outline (protects warm wood/skin/lights where G >= 0.62*R)
                 if (rgb.r > rgb.g && rgb.r >= rgb.b && mx < 0.75 && rgb.g < rgb.r * 0.62) {
                     float rExc = rgb.r - rgb.g;
-                    float rW = smoothstep(0.012, 0.045, rExc) * smoothstep(0.26, 0.48, sat)
+                    float rW = smoothstep(0.012, 0.044, rExc) * smoothstep(0.28, 0.48, sat)
                         * (1.0 - smoothstep(0.45, 0.62, rgb.g / max(rgb.r, 1e-4)))
                         * (1.0 - smoothstep(0.55, 0.75, mx));
                     wScrub = max(wScrub, rW * ctx);
                 }
-                // 3) Electric BLUE outline (protects natural navy night sky where sat <= 0.60)
+                // 3) Neon PURPLE / MAGENTA / VIOLET outline (G is strictly the minimum channel: min(R, B) > G!)
+                // Warm wood/skin/lights ALWAYS have G >= B; only chromatic purple/magenta edge ringing has min(R, B) > G.
+                float magExc = min(rgb.r, rgb.b) - rgb.g;
+                if (magExc > 0.012 && mx < 0.75) {
+                    float mW = smoothstep(0.012, 0.038, magExc) * smoothstep(0.26, 0.45, sat) * (1.0 - smoothstep(0.55, 0.75, mx));
+                    wScrub = max(wScrub, mW * ctx);
+                }
+                // 4) Electric BLUE outline (protects natural twilight navy water/sky where sat < 0.56)
                 float bExc = rgb.b - max(rgb.r, rgb.g);
-                if (bExc > 0.055 && mx < 0.78) {
-                    float bW = smoothstep(0.055, 0.11, bExc) * smoothstep(0.60, 0.76, sat) * (1.0 - smoothstep(0.58, 0.78, mx));
+                if (bExc > 0.045 && mx < 0.78) {
+                    float bW = smoothstep(0.045, 0.095, bExc) * smoothstep(0.56, 0.74, sat) * (1.0 - smoothstep(0.58, 0.78, mx));
                     wScrub = max(wScrub, bW * ctx);
                 }
             }

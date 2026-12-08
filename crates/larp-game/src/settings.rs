@@ -302,7 +302,7 @@ pub const SETTINGS: &[Setting] = &[
             c("dlaa", 1.0),
             c("ultra quality", 0.77),
             c("quality", 2.0 / 3.0),
-            c("balanced", 16.0 / 30.0),
+            c("balanced", 0.58),
             c("performance", 0.5),
             c("ultra performance", 1.0 / 3.0),
         ],

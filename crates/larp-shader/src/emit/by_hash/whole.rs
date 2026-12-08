@@ -2,8 +2,6 @@
 // an entry means); not part of the translator's identity (`crate::sources`): each
 // program's cache key takes what applies to it (`crate::emit::rules_for`).
 &[
-    // CS_ShadowRenderTiledMiscCB (8 x 16 threads: fixes 16x16 staircase shadow blocks, #391; from larpcity v1.2.4).
-    (0x804b342cb4b9d1e9, Rule::LanePairs),
     // CS_GenerateShadowMasks_HairOnly (8 x 8 threads: one 8 x 8-pixel tile per console wave).
     // The wave is the tile, and its 64 lanes are also 64 workers on a list:
     // - 0x7128-0x7364: six reductions over all 64 lanes (`s_or_saveexec_b64 s16, -1`, DPP
@@ -26,14 +24,6 @@
     // 0x7b90).
     (0xbc76_c37f_9fa3_672b, Rule::WaveWide),
     (0x12b0_005a_30bc_18a9, Rule::WaveWide),
-    // Tiled shadow cascade/misc programs (CS_ShadowRenderTiled*_9945271c; from larpcity v1.2.4):
-    // without LanePairs, the two 32-lane half-waves pick different narrow/wide shadow filters per tile.
-    (0xf133e35efed2a48a, Rule::LanePairs), // CS_ShadowRenderTiledCascadesAlphaCBPPPC
-    (0x20b78ee12ecdb57d, Rule::LanePairs), // CS_ShadowRenderTiledCascadesCBPPPC
-    (0xce79e9eba7ae0348, Rule::LanePairs), // CS_ShadowRenderTiledCascadesPPPC
-    (0xfa0bd10a35bfef3c, Rule::LanePairs), // CS_ShadowRenderTiledMiscAlphaPPPC
-    (0x922e1d0ee1e19a85, Rule::LanePairs), // CS_ShadowRenderTiledCascadesAlphaCB
-    (0xbe6ce5d849d51127, Rule::LanePairs), // CS_ShadowRenderTiledCascadesCB
     // The deferred lighting pass that writes the lit picture (1920 x 1088 RGBA16F, 240 x 136
     // groups of 8 x 8: one console wave a tile). Found from a frame capture (community patch,
     // nullpaste.org/rAgI_uV_eEkj): without a rule the picture had flat 8 x 4-pixel blocks (one

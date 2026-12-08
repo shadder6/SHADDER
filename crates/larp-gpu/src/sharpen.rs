@@ -298,19 +298,11 @@ AF3 CasLoad(ASU2 p) {
     if (any(isnan(raw)) || any(isinf(raw))) return AF3(0.0, 0.0, 0.0);
     AF1 minC = min(raw.r, min(raw.g, raw.b));
     AF3 c = max(raw, 0.0);
-    AF1 maxC = max(c.r, max(c.g, c.b));
-    AF1 minPos = min(c.r, min(c.g, c.b));
-    AF1 medC = (c.r + c.g + c.b) - maxC - minPos;
-    AF1 luma = dot(c, AF3(0.2126, 0.7152, 0.0722));
     if (minC < 0.0) {
-        // Hard negative-lobe scrub: eliminate DLSS transformer red/green ringing on dark edges.
-        AF1 negW = saturate((-minC) / (maxC + 1e-5) * 4.0);
+        AF1 maxC = max(c.r, max(c.g, c.b));
+        AF1 luma = dot(c, AF3(0.2126, 0.7152, 0.0722));
+        AF1 negW = saturate((-minC) / (maxC + 1e-4) * 3.0);
         c = lerp(c, AF3(luma, luma, luma), negW);
-    } else if (maxC > 1e-5 && maxC < 0.06 && minPos < maxC * 0.05 && (maxC - medC) > maxC * 0.65) {
-        // Dark single-channel fringe guard: scrub pre-clamped red/green night & water halos
-        // while leaving emissive neon signs, brake lights & traffic lights untouched (maxC >= 0.06).
-        AF1 darkW = 1.0 - smoothstep(0.015, 0.06, maxC);
-        c = lerp(c, AF3(luma, luma, luma), darkW);
     }
     return c / (1.0 + c);
 }
@@ -327,16 +319,7 @@ void cas_pixel(AU2 p) {
     AF3 c;
     CasFilter(c.r, c.g, c.b, p, const0, const1, true);
 #if CAS_HDR
-    // Guard against post-filter negative/single-channel ringing on dark edges.
     c = clamp(c, AF3(0.0, 0.0, 0.0), AF3(0.999, 0.999, 0.999));
-    AF3 src = CasLoad(ASU2(p));
-    AF1 srcL = dot(src, AF3(0.2126, 0.7152, 0.0722));
-    AF1 dstL = dot(c, AF3(0.2126, 0.7152, 0.0722));
-    if (srcL > 1e-5) {
-        // Scale original hue by sharpened luminance ratio to prevent neon green/red chroma shift.
-        AF1 ratio = clamp(dstL / srcL, 0.5, 2.0);
-        c = saturate(src * ratio);
-    }
 #endif
     output[p] = float4(cas_out(c), input.Load(int3(p, 0)).a);
 }
